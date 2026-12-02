@@ -1056,6 +1056,89 @@ body {
   grid-column: 1 / -1;
 }
 
+/* Etapas do terreno (bloco "Andamento" da ficha).
+   Quatro etapas lado a lado, na ordem da planilha, cada uma com o seu estado:
+   concluído (sim), em andamento, pendente (nao) e sem informação (vazio;
+   "outro" é valor fora do padrão). O traço muda de padrão além da cor e o
+   estado vem escrito embaixo do nome, para a leitura não depender só da cor. */
+.popup-etapas {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pe-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pe-titulo {
+  font-size: 9px;
+  color: var(--text2);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 600;
+}
+
+.pe-resumo {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Cada coluna parte da largura do seu texto e a sobra é repartida por igual.
+   Quando não cabe, as colunas encolhem e só então o estado quebra em duas linhas. */
+.pe-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+}
+
+.pe-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.pe-traco {
+  height: 5px;
+  border-radius: 3px;
+  margin-bottom: 4px;
+  background: var(--border2);
+}
+
+.pe-nome {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pe-estado {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.pe-item.sim .pe-traco        { background: var(--green); }
+.pe-item.sim .pe-estado       { color: #1a8c5a; }
+.pe-item.andamento .pe-traco  { background: repeating-linear-gradient(135deg, #d4863a 0 4px, #f0c794 4px 8px); }
+.pe-item.andamento .pe-estado { color: #a85a14; }
+.pe-item.vazio .pe-traco,
+.pe-item.outro .pe-traco      { background: transparent; box-shadow: inset 0 0 0 1px var(--border2); }
+.pe-item.vazio .pe-nome       { color: var(--text2); }
+.pe-item.vazio .pe-estado     { font-weight: 500; font-style: italic; }
+
 
 /* ============================================================
    10. PAINEL DE CAMADAS

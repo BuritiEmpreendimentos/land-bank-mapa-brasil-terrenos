@@ -12,7 +12,13 @@ Este documento explica como adicionar novas áreas, editar áreas existentes e a
 
 O site não lê a planilha diretamente. O script `gerar_data.py` combina a planilha com os KMLs e gera o arquivo `data.json`, que é o que o site usa (carregado via `fetch()` em `app.js`). **Toda atualização termina rodando o script e publicando o `data.json`.**
 
-> A planilha (`areas_land_bank_com_id.xlsx`) tem várias abas. O script lê especificamente a aba **`AREAS`** (configurado em `EXCEL_SHEET` no início de `gerar_data.py`) — não a aba que estiver marcada como "ativa" ao salvar o arquivo no Excel.
+> A planilha da área tem várias abas. O script lê especificamente a aba **`LANDBANK`** (configurado em `EXCEL_SHEET` no início de `gerar_data.py`), e não a aba que estiver marcada como "ativa" ao salvar o arquivo no Excel. Dentro dessa aba, o cabeçalho é localizado automaticamente pela linha que começa com `ID`.
+>
+> Entram no site **todos os registros, menos os de `Status Empreendimento` = "LANÇADO"**, descartados antes de qualquer cálculo. Linha com status em branco entra.
+>
+> Se uma coluna lida pelo script não for encontrada, ou se o VGV sair fora da ordem de grandeza esperada, o script para e **não grava** o `data.json`. Leia a mensagem (❌) antes de tentar de novo.
+>
+> **A planilha da área tem dados financeiros e não deve ser copiada para este repositório.** Informe o caminho dela ao script com `--planilha` (passo 4). O `.gitignore` recusa planilhas novas em `data/`.
 
 ---
 
@@ -20,7 +26,7 @@ O site não lê a planilha diretamente. O script `gerar_data.py` combina a plani
 
 ### 1.1 Planilha
 
-1. Abra `areas_land_bank_com_id.xlsx`.
+1. Abra a planilha da área (aba `LANDBANK`).
 2. Insira uma nova linha com os dados da área.
 3. Preencha a coluna **ID** com o próximo código disponível no formato `MAPnnn`
    (ex.: se o último era `MAP136`, use `MAP137`).
@@ -103,12 +109,26 @@ Após qualquer alteração na planilha ou nos KMLs:
 ```powershell
 # No terminal, a partir da pasta scripts/:
 cd scripts
-python gerar_data.py
+python -X utf8 gerar_data.py --planilha "C:\caminho\da\planilha_da_area.xlsx"
 ```
 
-O script vai imprimir um resumo no terminal. Verifique se não há mensagens de erro (❌) ou avisos de ID sem vínculo (⚠️) inesperados. Preste atenção também às seções "SEM LOCALIZAÇÃO" e "IDs COM SITUAÇÃO MISTA", quando aparecerem — indicam registros que ficaram sem KML ou com linhas conflitantes de "Situação do Empreendimento".
+Os outros caminhos têm padrão: os KMLs vêm de `../data/kml` e o resultado vai para `../src/data.json`. Para conferir antes de gravar no repositório, gere numa pasta de fora:
 
-Depois, publique o arquivo gerado:
+```powershell
+python -X utf8 gerar_data.py --planilha "C:\caminho\da\planilha_da_area.xlsx" --saida "C:\caminho\de\fora\data.json"
+```
+
+O script vai imprimir um resumo no terminal. Verifique se não há mensagens de erro (❌) ou avisos de ID sem vínculo (⚠️) inesperados. Confira também a linha "Filtro de status" (quantos registros foram mantidos e descartados) e a seção "SEM localização", quando aparecer: ela lista os registros que ficaram sem KML.
+
+Os testes do script rodam com dados inventados, sem a planilha real:
+
+```powershell
+python -X utf8 -m unittest discover -s tests
+```
+
+### Publicar
+
+> **Atenção: o `data.json` traz dados financeiros (VGV, custos e participação).** Commit e push na `main` publicam o site. Antes de publicar, confirme quem pode ver o repositório e o site e tenha a autorização de quem responde pelos dados. O histórico do Git guarda todas as versões já enviadas.
 
 ```powershell
 git add src/data.json
@@ -116,7 +136,7 @@ git commit -m "atualização de dados"
 git push
 ```
 
-O site atualiza automaticamente após o push.
+O site atualiza automaticamente após o push na `main`. Não use `git add .`: ele pode levar junto arquivos que não deveriam ser publicados.
 
 ---
 

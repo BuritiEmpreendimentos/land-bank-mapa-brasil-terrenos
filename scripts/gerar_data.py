@@ -4,41 +4,84 @@
 ║          GERADOR DE data.json — Land Bank Grupo Brasil           ║
 ║  Lê a planilha Excel + arquivos KML e gera o data.json do site.  ║
 ╚══════════════════════════════════════════════════════════════════╝
+
+Uso, a partir da pasta scripts/:
+
+    python -X utf8 gerar_data.py --planilha "<caminho da planilha da área>"
+
+A planilha da área tem dados financeiros e NÃO deve ser copiada para este
+repositório: passe o caminho dela com --planilha. Os demais caminhos têm
+padrão (--kml e --saida). Detalhes em docs/guia-atualizacao.md.
 """
 
 # ─────────────────────────────────────────────
 #   ⚙️  CONFIGURAÇÃO — EDITE AQUI
 # ─────────────────────────────────────────────
 
+# Caminhos relativos à pasta scripts/, de onde o script é executado.
 EXCEL_PATH  = "../data/areas_land_bank_com_id.xlsx"
-EXCEL_SHEET = "AREAS"
+EXCEL_SHEET = "LANDBANK"
 KML_FOLDER  = "../data/kml"
 OUTPUT_PATH = "../src/data.json"
 COLUNA_ID   = "ID"
 ID_REGEX    = r'^(MAP\d+)'
 
-COLUNA_SITUACAO   = "Situação do Empreendimento"
-SITUACAO_INCLUIDA = "A LANÇAR"
+# Regra de entrada: entram todas as linhas, menos as de status excluído.
+# Linha com status em branco entra. A comparação ignora maiúsculas, acentos
+# e espaços sobrando ("Lançado ", "LANCADO" e "lançado" são o mesmo status).
+COLUNA_STATUS    = ["Status Empreendimento", "Status"]
+STATUS_EXCLUIDOS = ["LANÇADO"]
 
+# Campo do data.json -> coluna da planilha. O valor pode ser um nome, uma lista
+# de nomes aceitos (vale o primeiro que existir) ou None (campo fica vazio).
+# A coluna é achada pelo nome, sem diferenciar maiúsculas nem espaços e quebras
+# de linha. Se uma coluna listada aqui não existir na planilha, o script para
+# sem gravar nada: é sinal de que o layout da planilha mudou.
 COLUNAS = {
-    "nome":                "Nome",
-    "codigo":              "Código Modelo",
+    "nome":                ["Nome da Gleba", "Nome"],
+    "codigo":              None,  # "Código Modelo" saiu da planilha; o campo continua no contrato
     "regional":            "Regional",
     "cidade":              "Cidade",
     "uf":                  "UF",
     "empreendimento":      "Empreendimento",
     "tipo":                "Tipo",
-    "year":                "Year",
+    "year":                "Ano Lançamento",
     "on_off":              "[ON / OFF]",
-    "area_total":          "Area Total m2",
+    "area_total":          "Area Vendável Total m2",
     "total_unidades":      "Total de Unidades",
-    "vgv_total":           "VGV Total\n(R$mm)",
-    "vgv_bt":              "VGV Total\n(R$mm) BT",
-    "custo_terreno":       "Custo Total do Terreno\n(Pré Rateio - R$mm)",
-    "custo_construcao":    "Custo de Construção\n(Pré Rateio - R$mm)",
-    "participacao_buriti": "Participação Buriti",
+    # Para o mapa mostrar o VGL no lugar do VGV, troque estas duas linhas por
+    # "Valor Geral de Lançamento (VGL)" e "VGL BTSA".
+    "vgv_total":           "VGV Total (R$mm)",
+    "vgv_bt":              "VGV Total (R$mm) BT",
+    "custo_terreno":       "Valor de Compra da Área - Aquisição (R$mm)",
+    "custo_construcao":    "Valor da Obra Total",
+    "participacao_buriti": "% Participação BTSA",
     "data_lancamento":     "Data de Lançamento",
+    # Campos novos: entram no data.json sem mudar os anteriores.
+    "status":              ["Status Empreendimento", "Status"],
+    "trimestre":           "Trimestre",
+    "prioridade":          "Grau de Prioridade",
+    "etapa_urbanismo":     "Projeto de Urbanismo Finalizado",
+    "etapa_engenharia":    "Projetos de Engenharia Finalizados",
+    "etapa_aprovacao":     "Empreendimento Aprovado",
+    "etapa_registro":      "Possui Registro Cartório",
 }
+
+# A interface mostra os valores financeiros em R$ milhões. Na planilha os
+# valores estão em reais, apesar do "(R$mm)" no nome das colunas: o fator
+# converte ao gravar. Se a planilha passar a trazer milhões, use 1.
+FATOR_FINANCEIRO   = 1e-6
+CAMPOS_FINANCEIROS = ["vgv_total", "vgv_bt", "custo_terreno", "custo_construcao"]
+
+# Trava contra erro de unidade: depois da conversão, a mediana do VGV por
+# linha (em R$ milhões) precisa cair nesta faixa. Fora dela, o script para
+# sem gravar nada. None desliga a conferência.
+FAIXA_VGV_MEDIANO = (0.05, 50000)
+
+# Quantas linhas vazias seguidas indicam o fim dos dados. A planilha tem
+# abas formatadas até o fim da grade; sem isso a leitura não termina.
+MAX_LINHAS_VAZIAS = 200
+MAX_COLUNAS       = 200  # a planilha tem 46; coluna além deste limite não é lida
 
 CORES = {
     "NORTE":           "#c0392b",
@@ -46,6 +89,8 @@ CORES = {
     "NORDESTE II":     "#e67e22",
     "CENTRO OESTE":    "#27ae60",
     "CENTRO OESTE II": "#16a085",
+    "CENTRO-OESTE":    "#27ae60",
+    "CENTRO-OESTE II": "#16a085",
     "SUDESTE":         "#2980b9",
     "SUL":             "#8e44ad",
     "TOCANTINS":       "#0e6655",
@@ -53,9 +98,13 @@ CORES = {
     "None":            "#7f8c8d",
 }
 
-import os, re, json, math, unicodedata
+import os, re, sys, json, math, argparse, statistics, unicodedata
 from pathlib import Path
 from datetime import datetime, date
+
+
+class ErroDeGeracao(Exception):
+    """Problema que impede gerar o data.json com segurança. Nada é gravado."""
 
 
 def normalizar(texto):
@@ -69,35 +118,6 @@ def normalizar(texto):
     return texto
 
 
-def filtrar_por_situacao(registros, cabecalho, col_id=COLUNA_ID,
-                          col_situacao=COLUNA_SITUACAO, situacao_incluida=SITUACAO_INCLUIDA):
-    """Mantém apenas os registros cuja 'Situação do Empreendimento' seja a incluída (ex.: 'A lançar').
-
-    Retorna também o conjunto de IDs descartados, para diferenciar no relatório
-    um KML "sem vínculo real" de um KML cujo registro existe mas foi filtrado por situação.
-    """
-    col_real    = next((c for c in cabecalho if c.strip().lower() == col_situacao.strip().lower()), None)
-    col_id_real = next((c for c in cabecalho if c.strip().lower() == col_id.strip().lower()), None)
-    if not col_real:
-        print(f"  ℹ️  Coluna '{col_situacao}' não encontrada — nenhum filtro de situação aplicado.")
-        return registros, 0, {}
-
-    incluidos, descartados, contagem_descartados_por_id = [], 0, {}
-    for reg in registros:
-        valor = str(reg.get(col_real, "") or "").strip().upper()
-        if valor == situacao_incluida:
-            incluidos.append(reg)
-        else:
-            descartados += 1
-            if col_id_real:
-                id_val = str(reg.get(col_id_real, "") or "").strip().upper()
-                if id_val:
-                    contagem_descartados_por_id[id_val] = contagem_descartados_por_id.get(id_val, 0) + 1
-
-    print(f"  🚦 Filtro de situação ('{situacao_incluida}'): {len(incluidos)} mantidos, {descartados} descartados")
-    return incluidos, descartados, contagem_descartados_por_id
-
-
 def extrair_id(texto, regex=ID_REGEX):
     if not texto:
         return None
@@ -105,35 +125,137 @@ def extrair_id(texto, regex=ID_REGEX):
     return m.group(1).upper() if m else None
 
 
+def normalizar_coluna(nome):
+    """Nome de coluna para comparação: ignora maiúsculas, espaços sobrando e quebras de linha."""
+    return re.sub(r"\s+", " ", str(nome or "")).strip().lower()
+
+
+def normalizar_rotulo(valor):
+    """Rótulo para comparação: maiúsculo, sem acento e sem espaço sobrando."""
+    texto = re.sub(r"\s+", " ", str(valor or "")).strip().upper()
+    texto = unicodedata.normalize("NFKD", texto)
+    return "".join(c for c in texto if not unicodedata.combining(c))
+
+
+def achar_coluna(cabecalho, nomes):
+    """Devolve o nome real, no cabeçalho, da primeira coluna de `nomes` que existir (ou None)."""
+    if nomes is None:
+        return None
+    if isinstance(nomes, str):
+        nomes = [nomes]
+    reais = {}
+    for col in cabecalho:
+        if col:
+            reais.setdefault(normalizar_coluna(col), col)
+    for nome in nomes:
+        real = reais.get(normalizar_coluna(nome))
+        if real:
+            return real
+    return None
+
+
+def resolver_colunas(cabecalho, colunas=None):
+    """Monta o mapa campo -> nome real da coluna na planilha.
+
+    Coluna configurada em COLUNAS e ausente na planilha interrompe a geração:
+    é melhor parar do que publicar um campo vazio sem ninguém perceber.
+    """
+    colunas = COLUNAS if colunas is None else colunas
+    mapa, ausentes = {}, []
+    for campo, nomes in colunas.items():
+        real = achar_coluna(cabecalho, nomes)
+        mapa[campo] = real
+        if nomes is not None and real is None:
+            ausentes.append((campo, nomes))
+    if ausentes:
+        detalhe = "\n".join(f"     • {campo}: {nomes}" for campo, nomes in ausentes)
+        raise ErroDeGeracao(
+            "Coluna(s) da configuração não encontrada(s) na planilha (o layout mudou?):\n" + detalhe)
+    return mapa
+
+
+def filtrar_por_status(registros, cabecalho, col_id=COLUNA_ID, col_status=None, status_excluidos=None):
+    """Descarta os registros cujo status esteja em `status_excluidos` (ex.: 'LANÇADO').
+
+    Todo o resto entra, inclusive status em branco. Retorna também a contagem de
+    descartados por ID, para diferenciar no relatório um KML "sem vínculo real" de
+    um KML cujo registro existe mas foi descartado pelo status.
+    """
+    col_status       = COLUNA_STATUS if col_status is None else col_status
+    status_excluidos = STATUS_EXCLUIDOS if status_excluidos is None else status_excluidos
+    col_real    = achar_coluna(cabecalho, col_status)
+    col_id_real = achar_coluna(cabecalho, col_id)
+    if not col_real:
+        raise ErroDeGeracao(
+            f"Coluna de status {col_status} não encontrada na planilha. "
+            "Sem ela, áreas já lançadas entrariam no mapa.")
+
+    excluidos = {normalizar_rotulo(s) for s in status_excluidos}
+    incluidos, descartados, contagem_descartados_por_id = [], 0, {}
+    for reg in registros:
+        if normalizar_rotulo(reg.get(col_real)) in excluidos:
+            descartados += 1
+            if col_id_real:
+                id_val = str(reg.get(col_id_real, "") or "").strip().upper()
+                if id_val:
+                    contagem_descartados_por_id[id_val] = contagem_descartados_por_id.get(id_val, 0) + 1
+        else:
+            incluidos.append(reg)
+
+    print(f"  🚦 Filtro de status (fora: {status_excluidos}): {len(incluidos)} mantidos, {descartados} descartados")
+    return incluidos, descartados, contagem_descartados_por_id
+
+
+def celula_em_branco(valor):
+    """None ou texto só com espaços: célula assim não faz a linha contar como dado."""
+    return valor is None or (isinstance(valor, str) and not valor.strip())
+
+
 def ler_excel(path, sheet=None):
     try:
         import openpyxl
     except ImportError:
         raise ImportError("Execute: pip install openpyxl")
-    wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb[sheet] if sheet else wb.active
-    linhas = list(ws.iter_rows(values_only=True))
-    if not linhas:
-        return [], []
+    # Leitura em fluxo (read_only): a planilha tem abas formatadas até o fim da
+    # grade, e a leitura completa do arquivo não termina em tempo razoável.
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        if sheet and sheet not in wb.sheetnames:
+            raise ErroDeGeracao(f"Aba '{sheet}' não existe na planilha. Abas: {wb.sheetnames}")
+        ws = wb[sheet] if sheet else wb.active
 
-    # Detecta automaticamente a linha de cabeçalho: primeira linha onde a
-    # primeira célula não-nula começa com 'ID' (case-insensitive).
-    header_idx = 0
-    for i, row in enumerate(linhas):
-        first = next((str(v).strip() for v in row if v is not None), "")
-        if first.upper() == "ID":
-            header_idx = i
-            break
+        # Detecta automaticamente a linha de cabeçalho: primeira linha cuja
+        # primeira célula não-nula seja exatamente 'ID' (case-insensitive).
+        # Linhas de título acima dela (ex.: "Empreendimentos", contadores) são ignoradas.
+        cabecalho, registros, vazias = None, [], 0
+        for linha in ws.iter_rows(max_col=MAX_COLUNAS, values_only=True):
+            util = linha if cabecalho is None else linha[:len(cabecalho)]
+            # Célula só com espaços conta como vazia. Sem isso, um espaço esquecido
+            # abaixo dos dados vira um registro sem ID, que passa na regra de entrada
+            # e soma 1 na contagem de empreendimentos (visto na cópia de 30/11/2026).
+            if all(celula_em_branco(v) for v in util):
+                vazias += 1
+                if vazias >= MAX_LINHAS_VAZIAS:
+                    break  # fim dos dados
+                continue
+            vazias = 0
+            if cabecalho is None:
+                first = next((str(v).strip() for v in linha if v is not None), "")
+                if first.upper() == "ID":
+                    cabecalho = [str(c).strip() if c is not None else "" for c in linha]
+                    while cabecalho and cabecalho[-1] == "":
+                        cabecalho.pop()
+                continue
+            registro = {}
+            for i, col in enumerate(cabecalho):
+                registro[col] = linha[i] if i < len(linha) else None
+            registros.append(registro)
+    finally:
+        wb.close()
 
-    cabecalho = [str(c).strip() if c is not None else "" for c in linhas[header_idx]]
-    registros = []
-    for linha in linhas[header_idx + 1:]:
-        if all(v is None for v in linha):
-            continue
-        registro = {}
-        for i, col in enumerate(cabecalho):
-            registro[col] = linha[i] if i < len(linha) else None
-        registros.append(registro)
+    if cabecalho is None:
+        raise ErroDeGeracao(
+            f"Cabeçalho não encontrado na aba '{sheet}': nenhuma linha começa com '{COLUNA_ID}'.")
     print(f"  ✅ Excel: {len(registros)} linhas lidas — colunas: {cabecalho}")
     return registros, cabecalho
 
@@ -221,32 +343,128 @@ def serializar_valor(v):
         return str(v)
     if isinstance(v, float) and math.isnan(v):
         return None
+    if isinstance(v, str):
+        # Rótulo com espaço sobrando ("SUL ") vira o rótulo limpo; texto vazio vira None.
+        return v.strip() or None
     return v
 
 
-def construir_e(reg):
+def aplicar_fator(valor, fator=None):
+    """Converte um valor financeiro da planilha para a unidade da interface (R$ milhões)."""
+    fator = FATOR_FINANCEIRO if fator is None else fator
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or fator == 1:
+        return valor
+    return round(valor * fator, 6)
+
+
+def conferir_escala(valores, faixa):
+    """Interrompe a geração se o VGV estiver fora da ordem de grandeza esperada.
+
+    `valores` são os VGVs por linha, já convertidos (R$ milhões). Protege contra
+    o erro de unidade: reais lidos como milhões, ou milhões divididos de novo.
+    """
+    positivos = [v for v in valores
+                 if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0]
+    if not positivos:
+        return None
+    mediana = statistics.median(positivos)
+    minimo, maximo = faixa
+    if not (minimo <= mediana <= maximo):
+        raise ErroDeGeracao(
+            f"VGV fora da ordem de grandeza esperada: a mediana por linha deu {mediana:,.6f} "
+            f"(R$ milhões), fora da faixa de {minimo} a {maximo}. "
+            "Confira FATOR_FINANCEIRO e a unidade dos valores na planilha.")
+    return mediana
+
+
+def construir_e(reg, mapa_colunas=None):
+    """Monta o bloco `e` do item. `mapa_colunas` vem de resolver_colunas()."""
+    if mapa_colunas is None:
+        mapa_colunas = resolver_colunas(list(reg.keys()))
     e = {}
-    for campo_sistema, col_excel in COLUNAS.items():
-        if col_excel is None:
-            e[campo_sistema] = None
-            continue
-        valor = None
-        for k, v in reg.items():
-            if k.strip().lower() == col_excel.strip().lower():
-                valor = serializar_valor(v)
-                break
+    for campo_sistema in COLUNAS:
+        col_real = mapa_colunas.get(campo_sistema)
+        valor = serializar_valor(reg.get(col_real)) if col_real else None
+        if campo_sistema in CAMPOS_FINANCEIROS:
+            valor = aplicar_fator(valor)
         e[campo_sistema] = valor
     return e
 
 
-def _agrupar_kmls(arquivos_kml):
-    """Lê cada KML e agrupa polígonos por ID (MAP###)."""
-    kml_por_id      = {}
-    kml_sem_poligono = 0
-    kml_sem_id       = 0
+def gerar(excel_path=None, excel_sheet=None, kml_folder=None, output_path=None):
+    """Lê a planilha e os KMLs e grava o data.json. Devolve o conteúdo gravado.
+
+    Levanta ErroDeGeracao, sem gravar nada, quando a entrada não permite gerar
+    com segurança (arquivo, aba ou coluna ausente; VGV fora da ordem de grandeza).
+    """
+    excel_path  = EXCEL_PATH  if excel_path  is None else excel_path
+    excel_sheet = EXCEL_SHEET if excel_sheet is None else excel_sheet
+    kml_folder  = KML_FOLDER  if kml_folder  is None else kml_folder
+    output_path = OUTPUT_PATH if output_path is None else output_path
+
+    print("\n" + "═"*60)
+    print("  🗺️  GERADOR data.json — Land Bank Grupo Brasil")
+    print("═"*60)
+
+    print(f"\n📊 Lendo planilha: {excel_path}")
+    if not os.path.exists(excel_path):
+        raise ErroDeGeracao(f"Arquivo não encontrado: {excel_path}")
+
+    registros_excel, cabecalho_excel = ler_excel(excel_path, excel_sheet)
+
+    col_id_real = achar_coluna(cabecalho_excel, COLUNA_ID)
+    if not col_id_real:
+        raise ErroDeGeracao(
+            f"Coluna de ID '{COLUNA_ID}' não encontrada no Excel. Colunas disponíveis: {cabecalho_excel}")
+    mapa_colunas = resolver_colunas(cabecalho_excel)
+
+    # Descarta os registros de status excluído (ex.: "LANÇADO"); todo o resto entra.
+    registros_excel, situacao_descartados, descartados_por_id = \
+        filtrar_por_status(registros_excel, cabecalho_excel)
+
+    indice_excel = {}
+
+    for reg in registros_excel:
+        id_val = str(reg.get(col_id_real, "") or "").strip().upper()
+        if id_val:
+            indice_excel.setdefault(id_val, []).append(reg)
+
+    ids_duplicados = {k: v for k, v in indice_excel.items() if len(v) > 1}
+    print(f"  ✅ {len(indice_excel)} IDs únicos no índice")
+
+    if ids_duplicados:
+        print(f"  ℹ️  {len(ids_duplicados)} ID(s) com múltiplos registros (correto — um KML, várias linhas):")
+        for id_k in sorted(set(ids_duplicados.keys())):
+            print(f"     • {id_k}: {len(ids_duplicados[id_k])} registros")
+
+    print(f"\n📁 Buscando KMLs em: {kml_folder}")
+    if not os.path.exists(kml_folder):
+        raise ErroDeGeracao(f"Pasta não encontrada: {kml_folder}")
+
+    arquivos_kml = list(Path(kml_folder).rglob("*.kml")) + list(Path(kml_folder).rglob("*.KML"))
+    arquivos_kml = sorted(set(arquivos_kml))
+    print(f"  ✅ {len(arquivos_kml)} arquivos KML encontrados")
+
+    print(f"\n🔗 Vinculando KMLs com a planilha...")
+    print(f"   Chave: prefixo '{ID_REGEX}' do nome do arquivo KML → coluna '{COLUNA_ID}' do Excel\n")
+
+    items               = []
+    kml_vinculados      = 0
+    kml_sem_vinculo     = 0
+    kml_sem_poligono    = 0
+    kml_sem_id          = 0
+    nao_vinculados      = []
+    ids_kml_processados = set()
+
+    # ── Passo 1: agrupar todos os polígonos por ID ─────────────────
+    # Cada MAP### pode ter vários arquivos KML (etapas, fases, etc.).
+    # Todos os polígonos do mesmo ID são fundidos num único conjunto,
+    # evitando que o VGV/unidades de cada linha Excel seja multiplicado
+    # pelo número de arquivos KML do mesmo ID.
+    kml_por_id = {}  # id_kml → { 'nome': str, 'poligonos': [] }
 
     for kml_path in arquivos_kml:
-        nome_arquivo                        = kml_path.stem
+        nome_arquivo                       = kml_path.stem
         nome_kml_tag, poligonos, _centroide = extrair_coordenadas_kml(str(kml_path))
 
         if not poligonos:
@@ -265,28 +483,14 @@ def _agrupar_kmls(arquivos_kml):
 
         kml_por_id[id_kml]['poligonos'].extend(poligonos)
 
-    return kml_por_id, kml_sem_poligono, kml_sem_id
-
-
-def _criar_items(kml_por_id, indice_excel, col_id_real, ids_excluidos_situacao=frozenset()):
-    """Cria a lista de items vinculando KMLs com registros da planilha.
-
-    KMLs cujo único vínculo na planilha foi descartado pelo filtro de situação
-    (todas as linhas 'Lançado') não geram item — não devem aparecer no site.
-    """
-    items               = []
-    kml_vinculados      = 0
-    kml_sem_vinculo     = 0
-    nao_vinculados      = []
-    ids_kml_processados = set()
-
-    # ── Passo 1: 1 item por linha do Excel, polígonos agrupados por ID ──
-    # Múltiplos KMLs com mesmo MAP### são fundidos; o VGV/unidades de
-    # cada linha Excel é contado apenas 1×.
+    # ── Passo 2: criar itens — 1 item por linha do Excel ──────────
+    # Para IDs com múltiplos KMLs: todos os polígonos ficam juntos
+    # em cada item. O VGV/unidades de cada linha é contado apenas 1×.
     for id_kml, kml_info in kml_por_id.items():
         poligonos    = kml_info['poligonos']
         nome_display = kml_info['nome']
 
+        # Centroide unificado de todos os polígonos deste ID
         todos_lats = [pt[0] for poly in poligonos for pt in poly]
         todos_lngs = [pt[1] for poly in poligonos for pt in poly]
         centroide  = (
@@ -305,12 +509,14 @@ def _criar_items(kml_por_id, indice_excel, col_id_real, ids_excluidos_situacao=f
                     "n":  nome_display,
                     "p":  poligonos,
                     "c":  centroide,
-                    "e":  construir_e(reg),
+                    "e":  construir_e(reg, mapa_colunas),
                 })
         else:
             kml_sem_vinculo += 1
             nao_vinculados.append((nome_display, id_kml or "sem ID", f"ID={id_kml}"))
-            if id_kml not in ids_excluidos_situacao:
+            # KML cujo único registro na planilha foi descartado pelo status
+            # ('LANÇADO') não deve aparecer no site — não gera item.
+            if id_kml not in descartados_por_id:
                 items.append({
                     "id": id_kml,
                     "n":  nome_display,
@@ -319,7 +525,7 @@ def _criar_items(kml_por_id, indice_excel, col_id_real, ids_excluidos_situacao=f
                     "e":  None,
                 })
 
-    # ── Passo 2: registros do Excel sem nenhum KML correspondente ──
+    # ── Registros do Excel sem nenhum KML correspondente ──────────
     sem_kml = 0
     if col_id_real:
         for id_val, regs in indice_excel.items():
@@ -330,42 +536,55 @@ def _criar_items(kml_por_id, indice_excel, col_id_real, ids_excluidos_situacao=f
                         "n":  reg.get(col_id_real, id_val),
                         "p":  [],
                         "c":  None,
-                        "e":  construir_e(reg),
+                        "e":  construir_e(reg, mapa_colunas),
                     })
                     sem_kml += 1
 
-    return items, kml_vinculados, kml_sem_vinculo, nao_vinculados, sem_kml
+    sem_localizacao = []
+    for item in items:
+        if not item["p"] and not item["c"]:
+            e = item["e"] or {}
+            sem_localizacao.append({
+                "id":       item.get("id") or "—",
+                "nome":     e.get("nome") or item["n"] or "—",
+                "cidade":   e.get("cidade") or "—",
+                "regional": e.get("regional") or "—",
+                "motivo":   "sem KML" if item["e"] else "KML sem geometria",
+            })
 
-
-def _calcular_stats(items, registros_excel):
-    """Calcula estatísticas globais e resumo por regional."""
+    # ── Estatísticas — fonte única: planilha Excel ─────────────────
     on_map = sum(1 for i in items if i["p"])
 
-    def soma_excel(col):
+    def _soma_excel(campo):
+        """Soma os valores numéricos de um campo em todos os registros do Excel.
+
+        Os campos financeiros saem na unidade da interface (FATOR_FINANCEIRO).
+        """
+        col = mapa_colunas.get(campo)
+        if not col:
+            return 0.0
         total = 0.0
         for reg in registros_excel:
-            for k, v in reg.items():
-                if k.strip().lower() == col.strip().lower():
-                    if isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)):
-                        total += v
-                    break
+            v = reg.get(col)
+            if isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)):
+                total += v
+        if campo in CAMPOS_FINANCEIROS:
+            total *= FATOR_FINANCEIRO
         return total
 
-    col_area   = COLUNAS.get("area_total")
-    col_vgv    = COLUNAS.get("vgv_total")
-    col_vgv_bt = COLUNAS.get("vgv_bt")
-    col_units  = COLUNAS.get("total_unidades")
-    col_on_off = COLUNAS.get("on_off")
+    total_area     = _soma_excel("area_total")
+    total_vgv      = _soma_excel("vgv_total")
+    total_vgv_bt   = _soma_excel("vgv_bt")
+    total_unidades = _soma_excel("total_unidades")
 
-    total_area     = soma_excel(col_area)   if col_area   else 0.0
-    total_vgv      = soma_excel(col_vgv)    if col_vgv    else 0.0
-    total_vgv_bt   = soma_excel(col_vgv_bt) if col_vgv_bt else 0.0
-    total_unidades = soma_excel(col_units)  if col_units  else 0.0
-
+    col_on_off_real = mapa_colunas.get("on_off")
     total_ativo   = sum(1 for r in registros_excel
-                        for k, v in r.items()
-                        if k.strip().lower() == (col_on_off or "").strip().lower() and v == 1)
+                        if col_on_off_real and r.get(col_on_off_real) == 1)
     total_inativo = len(registros_excel) - total_ativo
+
+    # Trava de unidade: confere a ordem de grandeza do VGV antes de gravar.
+    if FAIXA_VGV_MEDIANO is not None:
+        conferir_escala([i["e"].get("vgv_total") for i in items if i["e"]], FAIXA_VGV_MEDIANO)
 
     stats = {
         "total":          len(items),
@@ -388,113 +607,6 @@ def _calcular_stats(items, registros_excel):
             regional_summary[r]["units"] += item["e"].get("total_unidades") or 0
             regional_summary[r]["vgv"]   += item["e"].get("vgv_total") or 0
 
-    return stats, regional_summary, on_map, total_vgv, total_unidades
-
-
-def _escrever_saida(data, output_path):
-    """Serializa o objeto data para o arquivo data.json."""
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-
-
-LARGURA = 60
-
-
-def _titulo(texto):
-    print(f"\n{'─'*LARGURA}")
-    print(f"  {texto}")
-    print(f"{'─'*LARGURA}")
-
-
-def _linha(rotulo, valor, marcador="  "):
-    """Imprime 'rotulo ..... valor' alinhado à largura fixa do relatório."""
-    pontos = "." * max(2, LARGURA - len(marcador) - len(rotulo) - len(str(valor)) - 3)
-    print(f"{marcador}{rotulo} {pontos} {valor}")
-
-
-def main():
-    print("\n" + "═"*LARGURA)
-    print("  🗺️  GERADOR data.json — Land Bank Grupo Brasil")
-    print("═"*LARGURA)
-
-    # ── Leitura do Excel ─────────────────────────────────────────
-    _titulo(f"📊 PLANILHA — {EXCEL_PATH}")
-    if not os.path.exists(EXCEL_PATH):
-        print(f"  ❌ Arquivo não encontrado: {EXCEL_PATH}")
-        return
-
-    registros_excel, cabecalho_excel = ler_excel(EXCEL_PATH, EXCEL_SHEET)
-    registros_excel, situacao_descartados, descartados_por_id = filtrar_por_situacao(registros_excel, cabecalho_excel)
-
-    indice_excel = {}
-    col_id_real  = None
-
-    for col in cabecalho_excel:
-        if col.strip().lower() == COLUNA_ID.strip().lower():
-            col_id_real = col
-            break
-
-    if not col_id_real:
-        print(f"  ⚠️  Coluna de ID '{COLUNA_ID}' não encontrada no Excel.")
-        print(f"     Colunas disponíveis: {cabecalho_excel}")
-        print(f"     Continuando sem vincular dados da planilha...")
-    else:
-        for reg in registros_excel:
-            id_val = str(reg.get(col_id_real, "") or "").strip().upper()
-            if id_val:
-                indice_excel.setdefault(id_val, []).append(reg)
-
-        ids_duplicados = {k: v for k, v in indice_excel.items() if len(v) > 1}
-        print(f"  ✅ {len(indice_excel)} IDs únicos no índice")
-
-        if ids_duplicados:
-            print(f"  ℹ️  {len(ids_duplicados)} ID(s) com múltiplos registros (correto — um KML, várias linhas):")
-            for id_k in sorted(set(ids_duplicados.keys())):
-                print(f"     • {id_k}: {len(ids_duplicados[id_k])} registros")
-
-    # IDs com linhas em ambas as situações: pelo menos uma "A lançar" (segue no
-    # processamento) e pelo menos uma "Lançado" (descartada) — caso do MAP030.
-    ids_situacao_mista = sorted(set(indice_excel.keys()) & descartados_por_id.keys())
-
-    # ── Leitura e agrupamento dos KMLs ───────────────────────────
-    _titulo(f"📁 ARQUIVOS KML — {KML_FOLDER}")
-    if not os.path.exists(KML_FOLDER):
-        print(f"  ❌ Pasta não encontrada: {KML_FOLDER}")
-        return
-
-    arquivos_kml = list(Path(KML_FOLDER).rglob("*.kml")) + list(Path(KML_FOLDER).rglob("*.KML"))
-    arquivos_kml = sorted(set(arquivos_kml))
-    print(f"  ✅ {len(arquivos_kml)} arquivos KML encontrados")
-
-    print(f"\n  🔗 Vinculando KMLs com a planilha...")
-    print(f"     Chave: prefixo '{ID_REGEX}' do nome do arquivo KML → coluna '{COLUNA_ID}' do Excel")
-
-    kml_por_id, kml_sem_poligono, kml_sem_id = _agrupar_kmls(arquivos_kml)
-
-    # ── Criação dos items ─────────────────────────────────────────
-    items, kml_vinculados, kml_sem_vinculo, nao_vinculados, sem_kml = \
-        _criar_items(kml_por_id, indice_excel, col_id_real, set(descartados_por_id.keys()))
-
-    sem_localizacao = []
-    for item in items:
-        if not item["p"] and not item["c"]:
-            e = item["e"] or {}
-            sem_localizacao.append({
-                "id":       item.get("id") or "—",
-                "nome":     e.get("nome") or item["n"] or "—",
-                "cidade":   e.get("cidade") or "—",
-                "regional": e.get("regional") or "—",
-                "motivo":   "sem KML" if item["e"] else "KML sem geometria",
-            })
-
-    sem_vinculo_real    = [n for n in nao_vinculados if n[1] not in descartados_por_id]
-    excluidos_situacao  = [n for n in nao_vinculados if n[1] in descartados_por_id]
-
-    # ── Estatísticas ──────────────────────────────────────────────
-    stats, regional_summary, on_map, total_vgv, total_unidades = \
-        _calcular_stats(items, registros_excel)
-
-    # ── Timestamp e geração do arquivo ───────────────────────────
     meses = ['janeiro','fevereiro','março','abril','maio','junho',
              'julho','agosto','setembro','outubro','novembro','dezembro']
     now = datetime.now()
@@ -508,78 +620,75 @@ def main():
         "last_updated":     last_updated,
     }
 
-    _escrever_saida(data, OUTPUT_PATH)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
 
-    # ── Relatório ─────────────────────────────────────────────────
-    print("\n" + "═"*LARGURA)
-    print("  ✅ data.json GERADO COM SUCESSO")
-    print("═"*LARGURA)
-
-    print("\n  Planilha")
-    _linha("Situação 'A lançar' considerados",        stats['total_planilha'])
-    _linha("Situação 'Lançado' descartados (linhas)",  situacao_descartados)
-    _linha("KMLs afetados (todas as linhas 'Lançado')", len(excluidos_situacao))
-    _linha("IDs com situação mista (parcial)",          len(ids_situacao_mista))
-
-    print("\n  Vinculação KML ↔ Planilha")
-    _linha("IDs KML vinculados",                 kml_vinculados)
-    _linha("IDs KML sem vínculo",                kml_sem_vinculo)
-    _linha("Registros só na planilha (sem KML)", sem_kml)
-    _linha("Arquivos KML sem geometria",         kml_sem_poligono)
-    _linha("Arquivos KML sem ID reconhecível",   kml_sem_id)
-
-    print("\n  Resultado")
-    _linha("Total de itens gerados",             len(items))
-    _linha("Com polígono no mapa",                on_map)
-    _linha("Sem localização",                     len(sem_localizacao))
-    _linha("Total de unidades",                   f"{total_unidades:,.0f}")
-    _linha("VGV Total",                           f"R$ {total_vgv:,.1f} mi")
-
-    print(f"\n  📄 Arquivo gerado: {os.path.abspath(OUTPUT_PATH)}")
-
-    if ids_situacao_mista:
-        _titulo(f"🔀 IDs COM SITUAÇÃO MISTA — 'A lançar' + 'Lançado' ({len(ids_situacao_mista)})")
-        print("  (mantidos no processamento, mas com linha(s) descartada(s) do mesmo ID)")
-        for id_k in ids_situacao_mista:
-            mantidas    = len(indice_excel[id_k])
-            descartadas = descartados_por_id[id_k]
-            print(f"  • {id_k}: {mantidas} linha(s) 'A lançar' mantida(s), {descartadas} linha(s) 'Lançado' descartada(s)")
+    print(f"{'═'*60}")
+    print(f"  ✅ data.json gerado com sucesso!")
+    print(f"{'═'*60}")
+    print(f"  📦 Total de itens gerados:                {len(items)}")
+    print(f"  📋 Total de registros na planilha:        {stats['total_planilha']} (fora os de status excluído)")
+    print(f"  🚦 Registros descartados pelo status:     {situacao_descartados}")
+    print(f"  🗺️  Com polígono KML:                      {on_map}")
+    print(f"  📍 Sem localização:                       {len(sem_localizacao)}")
+    print(f"  🔗 IDs KML vinculados à planilha:         {kml_vinculados}")
+    print(f"  ❌ IDs KML sem vínculo na planilha:       {kml_sem_vinculo}")
+    print(f"  📋 Registros só na planilha (sem KML):    {sem_kml}")
+    print(f"  ⚠️  Arquivos KML sem geometria:            {kml_sem_poligono}")
+    print(f"  🏷️  Arquivos KML sem ID reconhecível:      {kml_sem_id}")
+    print(f"  💰 VGV Total:                          R$ {total_vgv:,.1f} mi")
+    print(f"  🏘️  Total de unidades:                     {total_unidades:,.0f}")
+    print(f"\n  📄 Arquivo gerado: {os.path.abspath(output_path)}")
 
     if sem_localizacao:
-        _titulo(f"📍 SEM LOCALIZAÇÃO ({len(sem_localizacao)} registro(s))")
+        print(f"\n  📍 {len(sem_localizacao)} registro(s) SEM localização (sem polígono nem centroide):")
         col_id_w     = max(len(r["id"])       for r in sem_localizacao)
         col_nome_w   = max(len(r["nome"])     for r in sem_localizacao)
         col_cidade_w = max(len(r["cidade"])   for r in sem_localizacao)
         col_reg_w    = max(len(r["regional"]) for r in sem_localizacao)
         header = (
-            f"  {'ID':<{col_id_w}}  {'Nome':<{col_nome_w}}  "
+            f"     {'ID':<{col_id_w}}  {'Nome':<{col_nome_w}}  "
             f"{'Cidade':<{col_cidade_w}}  {'Regional':<{col_reg_w}}  Motivo"
         )
         print(header)
-        print("  " + "─" * (len(header) - 2))
+        print("     " + "─" * (len(header) - 5))
         for r in sorted(sem_localizacao, key=lambda x: (x["regional"], x["id"])):
             print(
-                f"  {r['id']:<{col_id_w}}  {r['nome']:<{col_nome_w}}  "
+                f"     {r['id']:<{col_id_w}}  {r['nome']:<{col_nome_w}}  "
                 f"{r['cidade']:<{col_cidade_w}}  {r['regional']:<{col_reg_w}}  {r['motivo']}"
             )
 
     if nao_vinculados:
-        if sem_vinculo_real:
-            _titulo(f"⚠️  KML SEM VÍNCULO NA PLANILHA ({len(sem_vinculo_real)})")
-            for nome, id_encontrado, path in sem_vinculo_real:
-                label = f"ID={id_encontrado}" if id_encontrado != "sem ID" else "sem ID reconhecível"
-                print(f"  • [{label}] \"{nome}\"")
+        print(f"\n  ⚠️  {len(nao_vinculados)} ID(s) KML SEM vínculo na planilha:")
+        for nome, id_encontrado, path in nao_vinculados:
+            label = f"ID={id_encontrado}" if id_encontrado != "sem ID" else "sem ID reconhecível"
+            print(f"     • [{label}] \"{nome}\"")
 
-        if excluidos_situacao:
-            _titulo(f"🚦 KML COM REGISTRO 'LANÇADO' (excluído do processamento) ({len(excluidos_situacao)})")
-            for nome, id_encontrado, path in excluidos_situacao:
-                print(f"  • [ID={id_encontrado}] \"{nome}\"")
+    print(f"\n{'═'*60}")
+    print("  👉 Próximo passo: confira este relatório e o checklist de")
+    print("     docs/guia-atualizacao.md. O data.json traz dados financeiros:")
+    print("     commit e push na main publicam o site e exigem autorização.")
+    print(f"{'═'*60}\n")
 
-    print("\n" + "═"*LARGURA)
-    print("  👉 Próximo passo: faça commit e push do data.json para")
-    print("     o repositório. O site atualizará automaticamente.")
-    print("═"*LARGURA + "\n")
+    return data
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Gera o data.json do Land Bank a partir da planilha e dos arquivos KML.")
+    parser.add_argument("--planilha", default=EXCEL_PATH,  help=f"planilha de entrada (padrão: {EXCEL_PATH})")
+    parser.add_argument("--aba",      default=EXCEL_SHEET, help=f"aba lida (padrão: {EXCEL_SHEET})")
+    parser.add_argument("--kml",      default=KML_FOLDER,  help=f"pasta dos arquivos KML (padrão: {KML_FOLDER})")
+    parser.add_argument("--saida",    default=OUTPUT_PATH, help=f"arquivo gerado (padrão: {OUTPUT_PATH})")
+    args = parser.parse_args(argv)
+    try:
+        gerar(args.planilha, args.aba, args.kml, args.saida)
+    except ErroDeGeracao as erro:
+        print(f"\n  ❌ {erro}")
+        print("     Nada foi gravado.\n")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

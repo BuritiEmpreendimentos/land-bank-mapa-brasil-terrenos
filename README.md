@@ -23,12 +23,13 @@ Plataforma web interativa para visualização e gestão do banco de terrenos da 
 Ao selecionar um terreno, exibe:
 - Tipo de empreendimento (Loteamento / Condomínio)
 - Ano previsto de lançamento
-- Área total (em hectares)
+- Área vendável (em hectares)
 - Total de unidades
 - VGV Total e VGV BT (em R$ milhões)
 - Custo do terreno e custo de construção
 - Participação Buriti (%)
 - Status ON / OFF
+- Andamento: as quatro etapas do terreno (urbanismo, engenharia, aprovação e registro), cada uma com o seu estado
 
 ### Responsividade Mobile
 - Sidebar em modo drawer deslizante com overlay
@@ -90,12 +91,14 @@ land-bank-mapa-brasil-terrenos/
 │       └── images/                   # Logo e demais imagens
 │
 ├── data/                             # Fontes de dados brutas
-│   ├── areas_land_bank_com_id.xlsx   # Planilha com dados dos empreendimentos
+│   ├── areas_land_bank_com_id.xlsx   # Planilha no layout antigo (a atual, da área, não fica aqui)
 │   └── kml/                          # Arquivos KML (polígonos georreferenciados)
 │       └── MAP*.kml                  # Nomeação: MAP{número}_{descrição}.kml
 │
 ├── scripts/                          # Pipeline de processamento
-│   └── gerar_data.py                 # Gera src/data.js a partir de data/ 
+│   ├── gerar_data.py                 # Gera src/data.json a partir da planilha e de data/kml
+│   └── tests/
+│       └── test_gerar_data.py        # Testes do gerador, só com dados inventados
 │
 ├── docs/
 │   ├── guia-atualizacao.md           # Como adicionar e editar terrenos
@@ -117,10 +120,12 @@ land-bank-mapa-brasil-terrenos/
 O site é alimentado pelo arquivo `data.json`, gerado automaticamente pelo script `gerar_data.py` e carregado via `fetch()` em `app.js`. O fluxo é:
 
 ```
-data/areas_land_bank_com_id.xlsx  ───┐
-                                     ├──► scripts/gerar_data.py  ──►  src/data.json  ──►  Site
+planilha da área (aba LANDBANK)   ───┐
+  fora do repositório, via --planilha├──► scripts/gerar_data.py  ──►  src/data.json  ──►  Site
 data/kml/*.kml                    ───┘
 ```
+
+> **A planilha da área tem dados financeiros e não deve ser copiada para este repositório.** O script recebe o caminho dela com `--planilha`, e o `.gitignore` recusa planilhas novas em `data/`.
 
 ### Como gerar o `data.json`
 
@@ -131,20 +136,29 @@ data/kml/*.kml                    ───┘
 pip install -r requirements.txt
 ```
 
-**2. Execute o script a partir da pasta `scripts/`:**
+**2. Execute o script a partir da pasta `scripts/`, informando a planilha da área:**
 ```bash
 cd scripts
-python gerar_data.py
+python -X utf8 gerar_data.py --planilha "C:\caminho\da\planilha_da_area.xlsx"
 ```
 
-**3. Faça commit e push do `src/data.json` gerado:**
+Para conferir antes de gravar no repositório, acrescente `--saida "C:\caminho\de\fora\data.json"`. Se uma coluna lida não existir na planilha, ou se o VGV sair fora da ordem de grandeza esperada, o script para e não grava nada.
+
+**3. Rode os testes do script quando ele for alterado** (dados inventados, sem a planilha real):
+```bash
+python -X utf8 -m unittest discover -s tests
+```
+
+**4. Publique o `src/data.json` gerado, com autorização:**
 ```bash
 git add src/data.json
 git commit -m "dados: atualiza data.json"
 git push
 ```
 
-O site atualizará automaticamente após o push.
+> **Atenção:** o `data.json` traz dados financeiros (VGV, custos e participação). Commit e push na `main` publicam o site, e o histórico do Git guarda todas as versões já enviadas. Antes de publicar, confirme quem pode ver o repositório e o site e tenha a autorização de quem responde pelos dados. Não use `git add .`.
+
+O site atualizará automaticamente após o push na `main`.
 
 ### Configuração do script (`scripts/gerar_data.py`)
 
@@ -152,31 +166,37 @@ No início do arquivo, edite as seguintes variáveis conforme necessário:
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `EXCEL_PATH` | `../data/areas_land_bank_com_id.xlsx` | Caminho da planilha Excel |
-| `EXCEL_SHEET` | `"AREAS"` | Nome da aba da planilha com os dados. **Importante:** o workbook tem várias abas (`AREAS`, `Painel`, `Excluído da base`, etc.) — se essa variável for `None`, o script lê `wb.active`, que é a aba marcada como selecionada no arquivo salvo no Excel (nem sempre `AREAS`), podendo vir vazia. |
-| `KML_FOLDER` | `../data/kml` | Pasta com os arquivos KML |
-| `OUTPUT_PATH` | `../src/data.json` | Arquivo de saída |
+| `EXCEL_PATH` | `../data/areas_land_bank_com_id.xlsx` | Caminho padrão da planilha. Na prática, informe a planilha da área com `--planilha` |
+| `EXCEL_SHEET` | `"LANDBANK"` | Nome da aba da planilha com os dados (ou `--aba`). O workbook tem várias abas; o script lê só esta, e para se ela não existir |
+| `KML_FOLDER` | `../data/kml` | Pasta com os arquivos KML (ou `--kml`) |
+| `OUTPUT_PATH` | `../src/data.json` | Arquivo de saída (ou `--saida`) |
 | `COLUNA_ID` | `ID` | Coluna da planilha usada como chave de vinculação |
 | `ID_REGEX` | `^(MAP\d+)` | Padrão usado para extrair o ID do início do nome do arquivo KML |
+| `COLUNAS` | ver o script | Campo do `data.json` → nome da coluna na planilha. Coluna listada e ausente interrompe a geração |
+| `COLUNA_STATUS` / `STATUS_EXCLUIDOS` | `Status Empreendimento` / `LANÇADO` | Regra de entrada (ver abaixo) |
+| `FATOR_FINANCEIRO` | `1e-6` | A planilha traz os valores em reais; o site mostra em R$ milhões |
+| `FAIXA_VGV_MEDIANO` | `(0.05, 50000)` | Trava contra erro de unidade: fora da faixa, o script para |
 
-O script também detecta automaticamente a linha de cabeçalho dentro da aba: percorre as linhas até achar a primeira cujo primeiro valor não-nulo seja exatamente `"ID"`.
+O script também detecta automaticamente a linha de cabeçalho dentro da aba: percorre as linhas até achar a primeira cujo primeiro valor não-nulo seja exatamente `"ID"`. A leitura é feita em fluxo e termina depois de 200 linhas vazias seguidas, porque a planilha tem abas formatadas até o fim da grade.
 
 ### Lógica de vinculação KML ↔ Planilha
 
 O script extrai o ID (`MAP###`) do início do nome do arquivo KML (ou, na ausência, da tag `<name>` do KML) e vincula com a coluna **`ID`** da planilha — essa é a chave de vinculação, não o nome do empreendimento. Múltiplos KMLs com o mesmo ID têm seus polígonos unidos num único item por linha correspondente da planilha.
 
-### Filtro por Situação do Empreendimento
+### Regra de entrada pelo Status do Empreendimento
 
-A planilha possui a coluna **"Situação do Empreendimento"**, que pode conter os valores `A lançar` ou `Lançado`. O script processa **apenas os registros com situação "A lançar"** — registros marcados como "Lançado" são descartados logo após a leitura do Excel, antes de qualquer vinculação com KML ou cálculo de estatísticas (`total_planilha`, área, VGV, unidades etc.). Um ID pode ter situação mista (algumas linhas "A lançar", outras "Lançado") — nesse caso ele segue no processamento, mas o relatório do script sinaliza a situação mista.
+A planilha possui a coluna **"Status Empreendimento"** (ex.: `LANDBANK`, `EM PROJETO`, `EM APROVAÇÃO`, `PAUSADO`, `LANÇADO`). O script processa **todos os registros, menos os de status "LANÇADO"**, descartados logo após a leitura do Excel, antes de qualquer vinculação com KML ou cálculo de estatísticas (`total_planilha`, área, VGV, unidades etc.). Linha com status em branco entra. A comparação ignora maiúsculas, acentos e espaços sobrando. Um ID pode ter linhas lançadas e não lançadas: ele segue no processamento só com as linhas que entram.
 
-Esse filtro é aplicado pela função `filtrar_por_situacao()` em `gerar_data.py`, controlada pelas constantes:
+Esse filtro é aplicado pela função `filtrar_por_status()` em `gerar_data.py`, controlada pelas constantes:
 
 | Constante | Padrão | Descrição |
 |---|---|---|
-| `COLUNA_SITUACAO` | `Situação do Empreendimento` | Nome da coluna na planilha |
-| `SITUACAO_INCLUIDA` | `A LANÇAR` | Valor (normalizado para maiúsculas) que é mantido no processamento |
+| `COLUNA_STATUS` | `Status Empreendimento` (aceita `Status`) | Nome da coluna na planilha |
+| `STATUS_EXCLUIDOS` | `LANÇADO` | Status que ficam fora do processamento |
 
-Se a coluna não existir na aba, o script emite um aviso no console e segue processando todos os registros normalmente (sem filtro).
+Se a coluna não existir na aba, o script para e não grava nada.
+
+> Linha sem `ID` que passa na regra não vira item do mapa, mas os valores dela somam nos totais gerais do painel. Por isso os totais do topo podem ficar maiores que a soma da lista por regional.
 
 ### Terrenos sem localização
 
@@ -191,8 +211,8 @@ Itens sem polígono e sem centroide (`p: []`, `c: null`) — seja por falta de K
 | NORTE | `#c0392b` |
 | NORDESTE I | `#d35400` |
 | NORDESTE II | `#e67e22` |
-| CENTRO OESTE | `#27ae60` |
-| CENTRO OESTE II | `#16a085` |
+| CENTRO OESTE ou CENTRO-OESTE | `#27ae60` |
+| CENTRO OESTE II ou CENTRO-OESTE II | `#16a085` |
 | SUDESTE | `#2980b9` |
 | SUL | `#8e44ad` |
 | TOCANTINS | `#0e6655` |
@@ -226,9 +246,9 @@ A aplicação é um site estático, qualquer hospedagem de arquivos estáticos f
 
 **Fluxo atual (manual):**
 
-1. Atualizar `areas_land_bank_com_id.xlsx` e/ou arquivos em `kml/`
-2. Rodar `python gerar_data.py` (a partir da pasta `scripts/`) para gerar o `data.json` atualizado
-3. Commitar e fazer push do `data.json`:
+1. A área atualiza a planilha dela (fora do repositório) e/ou os arquivos em `data/kml/`
+2. Rodar `python -X utf8 gerar_data.py --planilha "<planilha da área>"` (a partir da pasta `scripts/`) para gerar o `data.json` atualizado
+3. Com autorização (o `data.json` traz dados financeiros), commitar e fazer push do `data.json`:
    ```bash
    git add src/data.json
    git commit -m "dados: atualiza data.json"
@@ -247,7 +267,7 @@ O dashboard na sidebar exibe as seguintes métricas agregadas, calculadas automa
 - **Empreendimentos**: total de itens no banco de terrenos
 - **No Mapa (KML)**: quantidade de terrenos com polígono georreferenciado
 - **Total de Unidades**: soma de unidades habitacionais de todos os empreendimentos
-- **Área Total**: soma das áreas dos polígonos KML (em hectares)
+- **Área Vendável**: soma da área vendável informada na planilha (em hectares)
 - **VGV Total / VGV BT**: Valor Geral de Vendas total e da participação Buriti Terrenos (em R$ milhões)
 
 ---
@@ -270,7 +290,10 @@ O arquivo gerado é um JSON simples, carregado via `fetch('src/data.json')` em `
         "on_off": 1, "area_total": 0, "total_unidades": 0,
         "vgv_total": 0, "vgv_bt": 0,
         "custo_terreno": 0, "custo_construcao": 0,
-        "participacao_buriti": 0, "data_lancamento": "..."
+        "participacao_buriti": 0, "data_lancamento": "...",
+        "status": "...", "trimestre": "...", "prioridade": 0,
+        "etapa_urbanismo": "...", "etapa_engenharia": "...",
+        "etapa_aprovacao": "...", "etapa_registro": "..."
       }
     }
     // ...

@@ -38,27 +38,37 @@ Cada entrada representa um terreno. Pode ter origem apenas no KML, apenas na pla
 
 ```javascript
 e: {
-  nome:                "Nome do Empreendimento",
-  codigo:              "CJD06",
-  regional:            "CENTRO OESTE",
+  nome:                "Nome da Gleba",
+  codigo:              null,        // A coluna saiu da planilha; o campo continua no contrato, vazio
+  regional:            "CENTRO-OESTE",
   cidade:              "Brasília",
   uf:                  "DF",
   empreendimento:      "Nome do Empreendimento Completo",
-  tipo:                "Loteamento",
-  year:                2025,
+  tipo:                "LOTEAMENTO",
+  year:                2027,
   on_off:              1,           // 1 = Ativo, 0 = Inativo
-  area_total:          150000,      // Em m²
+  area_total:          150000,      // Área vendável, em m²
   total_unidades:      320,
-  vgv_total:           48.5,        // Em R$ milhões
+  vgv_total:           48.5,        // Em R$ milhões (a planilha traz em reais; o script converte)
   vgv_bt:              24.25,       // Em R$ milhões (participação Buriti)
-  custo_terreno:       8.2,         // Em R$ milhões (Pré Rateio)
-  custo_construcao:    32.1,        // Em R$ milhões (Pré Rateio)
-  participacao_buriti: 50,          // Em percentual (%)
-  data_lancamento:     "2025-03-01" // String ISO ou null
+  custo_terreno:       8.2,         // Em R$ milhões (valor de compra da área)
+  custo_construcao:    32.1,        // Em R$ milhões (valor da obra total)
+  participacao_buriti: 0.5,         // Fração de 0 a 1 (a interface mostra em %)
+  data_lancamento:     "2027-04-01", // String ISO ou null
+  // Campos novos (dezembro de 2026): aditivos, não mudam os anteriores
+  status:              "EM PROJETO", // Status Empreendimento, como está na planilha
+  trimestre:           "2T27",
+  prioridade:          3,
+  etapa_urbanismo:     "SIM",          // "SIM", "NÃO", "EM ANDAMENTO" ou null
+  etapa_engenharia:    "EM ANDAMENTO",
+  etapa_aprovacao:     "NÃO",
+  etapa_registro:      null
 }
 ```
 
-> Campos numéricos ausentes na planilha chegam como `null`. Datas chegam como string `"YYYY-MM-DD"` ou `null`.
+> Campos ausentes na planilha chegam como `null`. Datas chegam como string `"YYYY-MM-DD"` ou `null`.
+>
+> Um `data.json` gerado antes dos campos novos continua valendo: sem os campos de etapa, o popup simplesmente não mostra o bloco "Andamento".
 
 ---
 
@@ -73,6 +83,8 @@ colors: {
   "NORDESTE II":     "#e67e22",
   "CENTRO OESTE":    "#27ae60",
   "CENTRO OESTE II": "#16a085",
+  "CENTRO-OESTE":    "#27ae60",   // a planilha atual escreve com hífen
+  "CENTRO-OESTE II": "#16a085",
   "SUDESTE":         "#2980b9",
   "SUL":             "#8e44ad",
   "TOCANTINS":       "#0e6655",
@@ -85,14 +97,14 @@ colors: {
 
 ## `stats{}`
 
-Estatísticas globais calculadas sobre todos os itens vinculados (com campo `e` preenchido).
+Estatísticas globais. As somas e as contagens da planilha consideram todas as linhas que passam na regra de entrada (todos os status, menos `LANÇADO`), **inclusive as linhas sem ID**, que não viram item do mapa.
 
 ```javascript
 stats: {
   total:          142,        // Total de itens (KML + planilha)
-  total_planilha: 138,        // Itens com dados na planilha
-  total_ativo:    110,        // Itens com on_off = 1
-  total_inativo:  28,         // Itens com on_off = 0
+  total_planilha: 138,        // Linhas da planilha que passam na regra de entrada
+  total_ativo:    110,        // Linhas com on_off = 1
+  total_inativo:  28,         // Linhas com on_off diferente de 1
   total_units:    18500,      // Soma de total_unidades
   total_area:     4200000,    // Soma de area_total em m²
   total_vgv:      1850.5,     // Soma de vgv_total em R$ milhões
@@ -104,7 +116,7 @@ stats: {
 
 ## `regional_summary{}`
 
-Resumo agregado por regional, calculado apenas sobre itens ativos (`on_off = 1`).
+Resumo agregado por regional, calculado sobre os itens com dados da planilha (ativos e inativos). Linha sem ID não vira item e, por isso, não entra aqui: a soma das regionais pode ficar menor que os totais de `stats`.
 
 ```javascript
 regional_summary: {
@@ -121,10 +133,10 @@ regional_summary: {
 
 ## `last_updated`
 
-String em português com a data e hora da última execução do `gerar_data.py`.
+String em português com a data da última execução do `gerar_data.py`.
 
 ```javascript
-last_updated: "Dados atualizados em 30 de junho de 2026 às 14:32"
+last_updated: "Dados atualizados em 30 de junho de 2026"
 ```
 
 ---

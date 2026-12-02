@@ -76,7 +76,7 @@ export function renderStats(filteredItems) {
     </div>
     <div class="stat-card">
       <div class="val">${fmtArea(area)}</div>
-      <div class="label">Área Total</div>
+      <div class="label">Área Vendável</div>
     </div>
     <div class="stat-card">
       <div class="val green">${fmtBRL(vgv)}</div>
@@ -87,6 +87,72 @@ export function renderStats(filteredItems) {
       <div class="label">VGV Total BT</div>
     </div>
   `;
+}
+
+// ===== ETAPAS DO TERRENO =====
+// As quatro etapas que antecedem o lançamento, na ordem das colunas da planilha.
+// A ficha mostra o estado como vem do dado, sem decidir regra: "EM ANDAMENTO" é
+// um estado próprio. As etapas não são estritamente sequenciais na planilha (há
+// área com aprovação concluída e engenharia pendente), por isso cada uma tem o
+// seu estado e nenhuma depende da anterior. `curto` é o nome que cabe na ficha;
+// `nome` é o nome inteiro, mostrado na dica.
+const ETAPAS = [
+  { campo: 'etapa_urbanismo',  nome: 'Projeto de urbanismo',   curto: 'Urbanismo' },
+  { campo: 'etapa_engenharia', nome: 'Projetos de engenharia', curto: 'Engenharia' },
+  { campo: 'etapa_aprovacao',  nome: 'Aprovação',              curto: 'Aprovação' },
+  { campo: 'etapa_registro',   nome: 'Registro em cartório',   curto: 'Registro' },
+];
+
+const ESTADOS_ETAPA = {
+  'SIM':          { estado: 'sim',       rotulo: 'Concluído' },
+  'EM ANDAMENTO': { estado: 'andamento', rotulo: 'Em andamento' },
+  'NAO':          { estado: 'nao',       rotulo: 'Pendente' },
+};
+
+const ESCAPES_HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+function escaparHTML(texto) {
+  return String(texto).replace(/[&<>"']/g, ch => ESCAPES_HTML[ch]);
+}
+
+// Valor da planilha -> { estado, rotulo }. Ignora maiúsculas, acentos e espaços
+// sobrando. Vazio vira "Sem informação"; valor fora do padrão aparece como veio,
+// para a ficha não esconder o que a planilha diz.
+function estadoDaEtapa(valor) {
+  const texto = valor == null ? '' : String(valor).replace(/\s+/g, ' ').trim();
+  if (!texto) return { estado: 'vazio', rotulo: 'Sem informação' };
+  const chave = texto.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+  return ESTADOS_ETAPA[chave] || { estado: 'outro', rotulo: texto };
+}
+
+// Bloco "Andamento" da ficha. Devolve '' quando o data.json não traz os campos
+// (dado gerado antes desta mudança): a ficha, então, não mostra o bloco.
+function buildEtapasHTML(e) {
+  if (!ETAPAS.some(({ campo }) => campo in e)) return '';
+
+  const etapas     = ETAPAS.map(etapa => ({ ...etapa, ...estadoDaEtapa(e[etapa.campo]) }));
+  const concluidas = etapas.filter(x => x.estado === 'sim').length;
+  const informadas = etapas.filter(x => x.estado !== 'vazio').length;
+  const resumo     = informadas === 0
+    ? 'Sem informação'
+    : `${concluidas} de ${etapas.length} ${concluidas === 1 ? 'concluída' : 'concluídas'}`;
+
+  const colunas = etapas.map(x => `
+          <li class="pe-item ${x.estado}" title="${escaparHTML(`${x.nome}: ${x.rotulo}`)}">
+            <span class="pe-traco" aria-hidden="true"></span>
+            <span class="pe-nome">${x.curto}</span>
+            <span class="pe-estado">${escaparHTML(x.rotulo)}</span>
+          </li>`).join('');
+
+  return `
+      <div class="popup-etapas">
+        <div class="pe-head">
+          <span class="pe-titulo">Andamento</span>
+          <span class="pe-resumo">${resumo}</span>
+        </div>
+        <ol class="pe-lista">${colunas}
+        </ol>
+      </div>`;
 }
 
 // ===== INFO CONTENT =====
@@ -121,7 +187,7 @@ function buildInfoHTML(item) {
           <div class="pg-val">${e.year || '—'}</div>
         </div>
         <div class="popup-cell">
-          <div class="pg-label">Área Total</div>
+          <div class="pg-label">Área Vendável</div>
           <div class="pg-val">${fmtArea(e.area_total)}</div>
         </div>
         <div class="popup-cell">
@@ -158,7 +224,7 @@ function buildInfoHTML(item) {
           <div class="pg-label">Status</div>
           <div class="pg-val"><span class="popup-status ${statusClass}">${statusLabel}</span></div>
         </div>
-      </div>
+      </div>${buildEtapasHTML(e)}
     </div>`;
 }
 

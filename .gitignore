@@ -26,6 +26,12 @@ pip-delete-this-directory.txt
 # (descomente apenas quando houver CI/CD configurado para gerá-lo)
 # data.js
 
+# ─── Planilhas da área (dados financeiros) ────────────
+# A planilha atual da área não fica no repositório: o gerador a recebe com
+# --planilha. A planilha antiga, que já é rastreada, não é afetada por esta regra.
+data/*.xlsx
+data/*.xls
+
 # ─── IDEs e editores ──────────────────────────────────
 .vscode/
 .idea/
