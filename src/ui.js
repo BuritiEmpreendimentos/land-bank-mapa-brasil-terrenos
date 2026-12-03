@@ -75,7 +75,7 @@ export function renderStats(filteredItems) {
       <div class="label">Total Unidades</div>
     </div>
     <div class="stat-card">
-      <div class="val">${fmtArea(area)}</div>
+      <div class="val"><span class="val-fit">${fmtArea(area)}</span></div>
       <div class="label">Área Vendável</div>
     </div>
     <div class="stat-card">

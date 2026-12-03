@@ -46,7 +46,7 @@ Este documento descreve quais colunas da planilha Excel o sistema lê, o que cad
 | `Ano Lançamento` | `year` | Número com o ano previsto de lançamento (ex.: `2026`). Usado no filtro de Ano Previsto. |
 | `Trimestre` | `trimestre` | Texto com o trimestre previsto. Gravado no `data.json`; a interface atual ainda não exibe. |
 | *(sem coluna)* | `codigo` | A coluna `Código Modelo` saiu da planilha. O campo continua no `data.json`, sempre vazio. |
-| `Area Vendável Total m2` | `area_total` | Número em m² de área **vendável**. O sistema converte para hectares (÷ 10.000) e exibe como "Área Vendável". |
+| `Area Vendável Total m2` | `area_total` | Número em m² de área **vendável**. O sistema exibe o valor em m², sem conversão, como "Área Vendável". |
 | `Total de Unidades` | `total_unidades` | Número inteiro. Somado nos totalizadores do painel lateral. |
 | `Grau de Prioridade` | `prioridade` | Número. Gravado no `data.json`; a interface atual ainda não exibe. |
 

@@ -15,8 +15,9 @@ export const fmtBRL = (n) => {
   }) + ' mi';
 };
 
+// A área vem da planilha em m² (coluna "Area Vendável Total m2") e é exibida em m², sem conversão.
 export const fmtArea = (n) => n
-  ? (n / 10000).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' ha'
+  ? Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' m²'
   : '-';
 
 export function isLinked(item) {

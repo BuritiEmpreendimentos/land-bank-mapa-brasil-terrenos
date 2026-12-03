@@ -23,7 +23,7 @@ Plataforma web interativa para visualização e gestão do banco de terrenos da 
 Ao selecionar um terreno, exibe:
 - Tipo de empreendimento (Loteamento / Condomínio)
 - Ano previsto de lançamento
-- Área vendável (em hectares)
+- Área vendável (em m²)
 - Total de unidades
 - VGV Total e VGV BT (em R$ milhões)
 - Custo do terreno e custo de construção
@@ -267,7 +267,7 @@ O dashboard na sidebar exibe as seguintes métricas agregadas, calculadas automa
 - **Empreendimentos**: total de itens no banco de terrenos
 - **No Mapa (KML)**: quantidade de terrenos com polígono georreferenciado
 - **Total de Unidades**: soma de unidades habitacionais de todos os empreendimentos
-- **Área Vendável**: soma da área vendável informada na planilha (em hectares)
+- **Área Vendável**: soma da área vendável informada na planilha (em m², como na planilha)
 - **VGV Total / VGV BT**: Valor Geral de Vendas total e da participação Buriti Terrenos (em R$ milhões)
 
 ---

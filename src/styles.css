@@ -324,6 +324,10 @@ body {
 
 .stat-card .val.green { color: var(--green); }
 
+/* Valor comprido (área em m²): a fonte encolhe com a largura do cartão, para caber numa linha. */
+.stat-card { container-type: inline-size; }
+.stat-card .val-fit { font-size: min(1em, 13cqi); white-space: nowrap; }
+
 .stat-card .label {
   font-size: 10px;
   color: var(--sb-text2);
