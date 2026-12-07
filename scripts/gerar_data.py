@@ -47,7 +47,8 @@ COLUNAS = {
     "tipo":                "Tipo",
     "year":                "Ano Lançamento",
     "on_off":              "[ON / OFF]",
-    "area_total":          "Area Vendável Total m2",
+    # A planilha de 07/12/2026 trouxe o nome com acento ("Área"); até 02/12 vinha sem.
+    "area_total":          ["Área Vendável Total m2", "Area Vendável Total m2"],
     "total_unidades":      "Total de Unidades",
     # Para o mapa mostrar o VGL no lugar do VGV, troque estas duas linhas por
     # "Valor Geral de Lançamento (VGL)" e "VGL BTSA".

@@ -134,6 +134,12 @@ class TestColunas(unittest.TestCase):
         self.assertEqual(mapa["area_total"], "Area Vendável Total m2")
         self.assertEqual(mapa["status"], "Status Empreendimento")
 
+    def test_aceita_a_coluna_da_area_com_e_sem_acento(self):
+        # Em 07/12/2026 a planilha passou a trazer "Área Vendável Total m2", com acento.
+        com_acento = ["Área Vendável Total m2" if c == "Area Vendável Total m2" else c for c in CABECALHO]
+        self.assertEqual(gerar_data.resolver_colunas(com_acento)["area_total"], "Área Vendável Total m2")
+        self.assertEqual(gerar_data.resolver_colunas(CABECALHO)["area_total"], "Area Vendável Total m2")
+
     def test_coluna_configurada_e_ausente_interrompe(self):
         sem_trimestre = [c for c in CABECALHO if c != "Trimestre"]
         with self.assertRaises(gerar_data.ErroDeGeracao) as ctx:
