@@ -1,3 +1,5 @@
+import { ETAPAS } from './utils.js';
+
 export let items  = [];
 export let colors = {};
 export let stats  = {};
@@ -19,6 +21,8 @@ export const state = {
   activeTipos:           new Set(),
   activeCidades:         new Set(),
   activeEmpreendimentos: new Set(),
+  // Filtro por etapa: um conjunto por campo (etapa_urbanismo, ...), com o estado escolhido.
+  activeEtapas:          Object.fromEntries(ETAPAS.map(({ campo }) => [campo, new Set()])),
   polygonLayers:         [],
   searchTerm:            '',
   somenteVinculados:     false,

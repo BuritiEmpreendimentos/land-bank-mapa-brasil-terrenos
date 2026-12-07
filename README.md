@@ -17,6 +17,9 @@ Plataforma web interativa para visualização e gestão do banco de terrenos da 
 - **Busca textual** por nome do terreno, cidade ou regional
 - **Filtros por regional** com chips coloridos (NORTE, NORDESTE I, NORDESTE II, CENTRO OESTE, SUDESTE, SUL, TOCANTINS, OESTE, etc.)
 - **Filtro "Vinculados"**: exibe apenas terrenos com dados da planilha vinculados
+- **Andamento por etapa** no painel: para cada etapa do terreno (urbanismo, engenharia, aprovação e registro, na ordem do processo), quantos estão concluídos, em andamento e pendentes, com uma barra dividida na mesma proporção, no recorte dos filtros. Terreno sem informação na etapa fica fora do quadro
+- **Filtros e lista recolhíveis**: os seletores de filtro e a lista por regional ficam fechados ao abrir a página; o botão "Filtros e lista", abaixo da busca, abre e fecha os dois, com animação, e mostra quantos filtros estão em uso. Digitar na busca abre a lista
+- **Filtros por etapa** (bloco "Andamento"): um seletor para cada etapa do terreno (urbanismo, engenharia, aprovação e registro), com os estados que existem no dado (Concluído, Em andamento, Pendente, Sem informação). Os filtros valem juntos
 - **Lista de terrenos** com nome, cidade, regional, unidades e indicadores visuais de status
 
 ### Popup de Detalhes

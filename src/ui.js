@@ -1,6 +1,6 @@
 import { items, colors, stats, state } from './state.js';
-import { isLinked, getCentroid, fmtNum, fmtBRL, fmtArea } from './utils.js';
-import { passesFilter, getColor, buildMultiSelect, buildSingleSelect, buildTreeSelect } from './filters.js';
+import { isLinked, getCentroid, fmtNum, fmtBRL, fmtArea, ETAPAS, estadoDaEtapa, opcoesDeEtapa, contarEtapas } from './utils.js';
+import { passesFilter, getColor, buildMultiSelect, buildSingleSelect, buildTreeSelect, temFiltroDeEtapa } from './filters.js';
 import { map, layerGroup, buildOverviewMarkers, applyZoomVisibility } from './map.js';
 
 // ===== MOBILE SIDEBAR DRAWER =====
@@ -28,15 +28,17 @@ if (sidebarCloseBtn)  sidebarCloseBtn.addEventListener('click', closeSidebar);
 
 // ===== STATS =====
 export function renderStats(filteredItems) {
+  const filtroDeEtapa = temFiltroDeEtapa();
+
   const hasFilter = state.activeRegionals.size > 0 || state.activeYears.size > 0
     || state.activeStatus.size > 0 || state.activeTipos.size > 0 || state.activeCidades.size > 0
-    || state.activeEmpreendimentos.size > 0 || state.searchTerm;
+    || state.activeEmpreendimentos.size > 0 || state.searchTerm || filtroDeEtapa;
 
-  const somenteAtivo = state.activeStatus.has('Ativo')
+  const somenteAtivo = state.activeStatus.has('Ativo') && !filtroDeEtapa
     && state.activeRegionals.size === 0 && state.activeCidades.size === 0
     && state.activeEmpreendimentos.size === 0 && state.activeYears.size === 0 && !state.searchTerm;
 
-  const somenteInativo = state.activeStatus.has('Inativo')
+  const somenteInativo = state.activeStatus.has('Inativo') && !filtroDeEtapa
     && state.activeRegionals.size === 0 && state.activeCidades.size === 0
     && state.activeEmpreendimentos.size === 0 && state.activeYears.size === 0 && !state.searchTerm;
 
@@ -86,43 +88,73 @@ export function renderStats(filteredItems) {
       <div class="val green">${fmtBRL(vgv_bt)}</div>
       <div class="label">VGV Total BT</div>
     </div>
+    ${buildEtapasKpiHTML(filteredItems)}
   `;
 }
 
 // ===== ETAPAS DO TERRENO =====
-// As quatro etapas que antecedem o lançamento, na ordem das colunas da planilha.
-// A ficha mostra o estado como vem do dado, sem decidir regra: "EM ANDAMENTO" é
-// um estado próprio. As etapas não são estritamente sequenciais na planilha (há
-// área com aprovação concluída e engenharia pendente), por isso cada uma tem o
-// seu estado e nenhuma depende da anterior. `curto` é o nome que cabe na ficha;
-// `nome` é o nome inteiro, mostrado na dica.
-const ETAPAS = [
-  { campo: 'etapa_urbanismo',  nome: 'Projeto de urbanismo',   curto: 'Urbanismo' },
-  { campo: 'etapa_engenharia', nome: 'Projetos de engenharia', curto: 'Engenharia' },
-  { campo: 'etapa_aprovacao',  nome: 'Aprovação',              curto: 'Aprovação' },
-  { campo: 'etapa_registro',   nome: 'Registro em cartório',   curto: 'Registro' },
+// A lista das etapas e a leitura do estado ficam em utils.js, porque a ficha, os
+// filtros e os totais usam as mesmas.
+
+// Totais por etapa, no fim do painel: quantos terrenos do recorte atual estão em
+// cada estado. Cada etapa tem a linha dos números e, embaixo, uma barra dividida
+// na mesma proporção. O cabeçalho das colunas é a legenda da barra (a bolinha de
+// cada coluna tem a cor do trecho). Terreno sem informação na etapa (ou com valor
+// fora do padrão) fica fora deste quadro, a pedido de quem assume; o filtro
+// "Andamento" continua a encontrá-lo.
+const ESTADOS_KPI = [
+  { chave: 'sim',       nome: 'Concluído' },
+  { chave: 'andamento', nome: 'Em andamento' },
+  { chave: 'nao',       nome: 'Pendente' },
 ];
 
-const ESTADOS_ETAPA = {
-  'SIM':          { estado: 'sim',       rotulo: 'Concluído' },
-  'EM ANDAMENTO': { estado: 'andamento', rotulo: 'Em andamento' },
-  'NAO':          { estado: 'nao',       rotulo: 'Pendente' },
-};
+function buildEtapasKpiHTML(itens) {
+  const linhas = contarEtapas(itens);
+  if (!linhas.length) return '';
+
+  const estados   = ESTADOS_KPI;
+  const cabecalho = estados.map(({ chave, nome }) =>
+    `<th scope="col"><span class="ek-dot ${chave}" aria-hidden="true"></span>${nome}</th>`).join('');
+
+  const linhaDaEtapa = l => {
+    const total   = estados.reduce((soma, { chave }) => soma + l[chave], 0);
+    const numeros = estados.map(({ chave }) =>
+      `<td class="${chave}${l[chave] === 0 ? ' zero' : ''}">${fmtNum(l[chave])}</td>`).join('');
+    // Trecho com zero não é desenhado. A dica de cada trecho dá o número e a parte do total.
+    const trechos = estados.filter(({ chave }) => l[chave] > 0).map(({ chave, nome }) => {
+      const parte = Math.round((l[chave] / total) * 100);
+      return `<span class="ek-seg ${chave}" style="flex-grow:${l[chave]}" title="${escaparHTML(`${l.nome}: ${nome}, ${fmtNum(l[chave])} de ${fmtNum(total)} (${parte}%)`)}"></span>`;
+    }).join('');
+
+    return `
+          <tr>
+            <th scope="row" title="${escaparHTML(l.nome)}">${escaparHTML(l.curto)}</th>
+            ${numeros}
+          </tr>
+          <tr class="ek-barra-linha" aria-hidden="true">
+            <td colspan="${estados.length + 1}"><div class="ek-barra">${trechos}</div></td>
+          </tr>`;
+  };
+
+  return `
+    <div class="stat-etapas">
+      <table class="etapas-kpi">
+        <thead>
+          <tr>
+            <th scope="col">Andamento</th>
+            ${cabecalho}
+          </tr>
+        </thead>
+        <tbody>${linhas.map(linhaDaEtapa).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
 
 const ESCAPES_HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 function escaparHTML(texto) {
   return String(texto).replace(/[&<>"']/g, ch => ESCAPES_HTML[ch]);
-}
-
-// Valor da planilha -> { estado, rotulo }. Ignora maiúsculas, acentos e espaços
-// sobrando. Vazio vira "Sem informação"; valor fora do padrão aparece como veio,
-// para a ficha não esconder o que a planilha diz.
-function estadoDaEtapa(valor) {
-  const texto = valor == null ? '' : String(valor).replace(/\s+/g, ' ').trim();
-  if (!texto) return { estado: 'vazio', rotulo: 'Sem informação' };
-  const chave = texto.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
-  return ESTADOS_ETAPA[chave] || { estado: 'outro', rotulo: texto };
 }
 
 // Bloco "Andamento" da ficha. Devolve '' quando o data.json não traz os campos
@@ -391,6 +423,28 @@ infoSheetHandle.addEventListener('click', () => {
 
 // ===== INICIALIZAR FILTROS =====
 let localizacaoSelect, yearSelect, statusSelect, tipoSelect;
+let etapaSelects = [];
+
+// Filtros por etapa: um seletor para cada etapa, com os estados que existem no dado.
+// Se o data.json não traz as etapas (dado antigo), o bloco inteiro fica escondido.
+function initFiltrosDeEtapa() {
+  const bloco = document.getElementById('filtersEtapas');
+  const grade = document.getElementById('filterEtapas');
+  if (!bloco || !grade) return;
+
+  const etapas = ETAPAS.map(etapa => ({ ...etapa, opcoes: opcoesDeEtapa(items, etapa.campo) }))
+    .filter(etapa => etapa.opcoes.length > 0);
+  bloco.style.display = etapas.length ? '' : 'none';
+
+  grade.innerHTML = etapas.map(etapa => `
+    <div class="etapa-filtro">
+      <span class="etapa-rotulo" title="${escaparHTML(etapa.nome)}">${escaparHTML(etapa.curto)}</span>
+      <div id="filterEtapa_${etapa.campo}"></div>
+    </div>`).join('');
+
+  etapaSelects = etapas.map(etapa =>
+    buildSingleSelect(`filterEtapa_${etapa.campo}`, etapa.opcoes, state.activeEtapas[etapa.campo], () => updateMap()));
+}
 
 export function initFilters() {
   const allYears = [...new Set(
@@ -409,14 +463,73 @@ export function initFilters() {
   yearSelect        = buildMultiSelect('filterYear', allYears, state.activeYears, null, () => updateMap());
   statusSelect      = buildSingleSelect('filterStatus', ['Ativo', 'Inativo'], state.activeStatus, () => updateMap());
   tipoSelect        = buildMultiSelect('filterTipo', allTipos, state.activeTipos, null, () => updateMap());
+  initFiltrosDeEtapa();
+}
+
+// ===== PAINEL DE FILTROS E LISTA (recolhível) =====
+// Os seletores de filtro e a lista por regional ficam fechados por padrão, para o
+// painel lateral mostrar primeiro os totais e o andamento. O botão abre e fecha os dois.
+const filtersToggle = document.getElementById('filtersToggle');
+const filtersPanel  = document.getElementById('filtersPanel');
+const listPanel     = document.getElementById('listPanel');
+
+// Abrir e fechar é animado no CSS (classe "aberto"). Enquanto a altura se move, o
+// conteúdo é cortado na borda do painel; terminada a abertura, a classe "assentado"
+// tira o corte, para os seletores poderem abrir por cima do que vem abaixo.
+const paineisRecolhiveis = [filtersPanel, listPanel].filter(Boolean);
+const DURACAO_ABRIR_MS   = 280; // a mesma do CSS (.colapsavel)
+let assentarDepois       = null;
+
+function filtrosEListaAbertos() {
+  return !!filtersPanel && filtersPanel.classList.contains('aberto');
+}
+
+function mostrarFiltrosELista(abrir) {
+  if (!filtersToggle || !filtersPanel || abrir === filtrosEListaAbertos()) return;
+
+  clearTimeout(assentarDepois);
+  paineisRecolhiveis.forEach(painel => {
+    painel.classList.remove('assentado');
+    painel.classList.toggle('aberto', abrir);
+  });
+  filtersToggle.setAttribute('aria-expanded', String(abrir));
+
+  if (abrir) {
+    assentarDepois = setTimeout(() => {
+      paineisRecolhiveis.forEach(painel => painel.classList.add('assentado'));
+    }, DURACAO_ABRIR_MS + 40);
+  }
+}
+
+if (filtersToggle && filtersPanel) {
+  filtersToggle.addEventListener('click', () => mostrarFiltrosELista(!filtrosEListaAbertos()));
+}
+
+// Quantos filtros do painel estão em uso. A busca fica fora do painel e não entra na conta.
+function contarFiltrosAtivos() {
+  let n = 0;
+  if (state.activeStatus.size > 0) n++;
+  if (state.activeYears.size > 0) n++;
+  if (state.activeTipos.size > 0) n++;
+  if (state.activeRegionals.size > 0 || state.activeCidades.size > 0 || state.activeEmpreendimentos.size > 0) n++;
+  ETAPAS.forEach(({ campo }) => { if (state.activeEtapas[campo].size > 0) n++; });
+  return n;
 }
 
 // ===== FILTER NOTICE =====
 function updateFilterNotice() {
   const active = state.activeRegionals.size > 0 || state.activeYears.size > 0
     || state.activeStatus.size > 0 || state.activeTipos.size > 0 || state.activeCidades.size > 0
-    || state.activeEmpreendimentos.size > 0 || state.searchTerm;
+    || state.activeEmpreendimentos.size > 0 || state.searchTerm || temFiltroDeEtapa();
   document.getElementById('filterNotice').style.display = active ? 'flex' : 'none';
+
+  // Selo do botão "Filtros": com o painel fechado, é ele que avisa que há filtro em uso.
+  const selo = document.getElementById('filtersCount');
+  if (selo) {
+    const n = contarFiltrosAtivos();
+    selo.hidden = n === 0;
+    selo.textContent = n === 1 ? '1 ativo' : `${n} ativos`;
+  }
 }
 
 document.getElementById('clearFiltersBtn').addEventListener('click', () => {
@@ -432,12 +545,15 @@ document.getElementById('clearFiltersBtn').addEventListener('click', () => {
   yearSelect._sync();
   statusSelect._sync();
   tipoSelect._sync();
+  etapaSelects.forEach(seletor => seletor._sync());
   updateMap();
 });
 
 // ===== SEARCH =====
 document.getElementById('searchInput').addEventListener('input', (e) => {
   state.searchTerm = e.target.value.toUpperCase();
+  // Quem busca quer ver o resultado: a lista abre sozinha ao digitar.
+  if (state.searchTerm) mostrarFiltrosELista(true);
   updateMap();
 });
 

@@ -59,27 +59,45 @@
       </div>
     </div>
 
-    <div class="filters-row">
-      <div class="filters">
-        <h3>Status</h3>
-        <div id="filterStatus"></div>
+    <!-- Filtros e lista por regional: recolhidos por padrão. O botão abre e fecha os dois e mostra quantos filtros estão em uso -->
+    <button type="button" class="filters-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filtersPanel listPanel">
+      <svg class="ft-icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.5 10 19 14 21 14 12.5 22 3"/></svg>
+      <span class="ft-label">Filtros e lista</span>
+      <span class="ft-count" id="filtersCount" hidden></span>
+      <svg class="ft-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+
+    <div class="filters-panel colapsavel" id="filtersPanel">
+     <div class="colapsavel-interno">
+      <div class="filters-row">
+        <div class="filters">
+          <h3>Status</h3>
+          <div id="filterStatus"></div>
+        </div>
+
+        <div class="filters">
+          <h3>Ano Previsto</h3>
+          <div id="filterYear"></div>
+        </div>
+
+        <div class="filters">
+          <h3>Tipo</h3>
+          <div id="filterTipo"></div>
+        </div>
+
       </div>
 
-      <div class="filters">
-        <h3>Ano Previsto</h3>
-        <div id="filterYear"></div>
+      <div class="filters" style="border-bottom: 1px solid var(--sb-border3);">
+        <h3>Localização</h3>
+        <div id="filterLocalizacao"></div>
       </div>
 
-      <div class="filters">
-        <h3>Tipo</h3>
-        <div id="filterTipo"></div>
+      <!-- Filtros por etapa do terreno; o bloco aparece quando o dado traz as etapas -->
+      <div class="filters" id="filtersEtapas" style="display: none;">
+        <h3>Andamento</h3>
+        <div class="etapas-grid" id="filterEtapas"></div>
       </div>
-
-    </div>
-
-    <div class="filters" style="border-bottom: 1px solid var(--sb-border3);">
-      <h3>Localização</h3>
-      <div id="filterLocalizacao"></div>
+     </div>
     </div>
 
     <!-- Banner de filtros ativos -->
@@ -88,8 +106,13 @@
       <button id="clearFiltersBtn">Limpar filtros</button>
     </div>
 
-    <div class="counter" id="counter"></div>
-    <div class="list-container" id="listContainer"></div>
+    <!-- Lista por regional: abre e fecha junto com os filtros -->
+    <div class="list-panel colapsavel" id="listPanel">
+      <div class="colapsavel-interno">
+        <div class="counter" id="counter"></div>
+        <div class="list-container" id="listContainer"></div>
+      </div>
+    </div>
   </div>
 
   <!-- Map area -->
@@ -183,7 +206,7 @@
 <div class="map-footer">
       <span>Centro de Inteligência e Dados</span>
       <span class="map-footer-dot">·</span>
-      <span>v1.5.1</span>
+      <span>v1.6.0</span>
       <span class="map-footer-dot">·</span>
       <a href="mailto:controladoria@btsa.com.br">Reportar divergência</a>
     </div>

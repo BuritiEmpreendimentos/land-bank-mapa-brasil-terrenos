@@ -1,5 +1,5 @@
 import { items, colors, state } from './state.js';
-import { isLinked } from './utils.js';
+import { isLinked, ETAPAS, estadoDaEtapa } from './utils.js';
 
 // ===== MULTI-SELECT DROPDOWN =====
 export function buildMultiSelect(containerId, options, activeSet, colorMap, onChangeFn) {
@@ -452,7 +452,20 @@ export function passesFilter(item) {
     if (!state.activeEmpreendimentos.has(emp)) return false;
   }
 
+  // Etapas: o item precisa estar no estado escolhido em cada etapa filtrada.
+  for (const { campo } of ETAPAS) {
+    const escolhidos = state.activeEtapas[campo];
+    if (escolhidos.size > 0) {
+      if (!isLinked(item)) return false;
+      if (!escolhidos.has(estadoDaEtapa(item.e[campo]).rotulo)) return false;
+    }
+  }
+
   return true;
+}
+
+export function temFiltroDeEtapa() {
+  return ETAPAS.some(({ campo }) => state.activeEtapas[campo].size > 0);
 }
 
 export function getColor(item) {
