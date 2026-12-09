@@ -14,7 +14,7 @@ O site não lê a planilha diretamente. O script `gerar_data.py` combina a plani
 
 > A planilha da área tem várias abas. O script lê especificamente a aba **`LANDBANK`** (configurado em `EXCEL_SHEET` no início de `gerar_data.py`), e não a aba que estiver marcada como "ativa" ao salvar o arquivo no Excel. Dentro dessa aba, o cabeçalho é localizado automaticamente pela linha que começa com `ID`.
 >
-> Entram no site **todos os registros, menos os de `Status Empreendimento` = "LANÇADO"**, descartados antes de qualquer cálculo. Linha com status em branco entra.
+> Entram no site **todos os registros, menos os de `Status Empreendimento` = "LANÇADO"**, descartados antes de qualquer cálculo. Linha com status em branco entra. Depois, só fica a linha com `ID` (nem vazio nem `0`) e com área vendável maior que zero (regra de contagem de 08/12/2026): a que sai não aparece no mapa, na lista nem nos totais, inclusive no número de empreendimentos.
 >
 > Se uma coluna lida pelo script não for encontrada, ou se o VGV sair fora da ordem de grandeza esperada, o script para e **não grava** o `data.json`. Leia a mensagem (❌) antes de tentar de novo.
 >

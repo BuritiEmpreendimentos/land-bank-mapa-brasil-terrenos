@@ -14,7 +14,8 @@ Este documento descreve quais colunas da planilha Excel o sistema lê, o que cad
 | **Os dados ficam na aba `LANDBANK`** | O script lê especificamente essa aba do workbook (variável `EXCEL_SHEET` em `gerar_data.py`), não a aba marcada como "ativa" ao salvar o arquivo no Excel. |
 | **O cabeçalho é detectado automaticamente** | O sistema procura, dentro da aba `LANDBANK`, a primeira linha cujo primeiro valor não-nulo seja exatamente `"ID"` e a usa como cabeçalho. Linhas de título acima dela (ex.: "Empreendimentos", contadores) são ignoradas. |
 | **A leitura para depois de 200 linhas vazias seguidas** | A planilha tem abas formatadas até o fim da grade. Não deixe um bloco de dados separado dos demais por mais de 200 linhas em branco. |
-| **Linha sem `ID` não entra no mapa** | Sem ID a linha não é vinculada a nenhum KML e não aparece no mapa nem na lista. Atenção: se o status dela não for `LANÇADO`, os valores dela ainda somam nos totais gerais do painel. |
+| **Linha sem `ID` não entra** | Sem ID (vazio ou `0`) a linha não é vinculada a nenhum KML e fica fora de tudo: mapa, lista e totais, inclusive o número de empreendimentos (regra de contagem de 08/12/2026; antes, os valores dela somavam nos totais gerais). |
+| **Linha sem área vendável não entra** | Linha com ID e com `Área Vendável Total m2` vazia, `0` ou não numérica fica fora do mapa, da lista e dos totais. Se todas as linhas de um ID saírem, o polígono dele também não aparece (regra de contagem de 08/12/2026). |
 
 ---
 

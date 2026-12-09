@@ -97,12 +97,12 @@ colors: {
 
 ## `stats{}`
 
-Estatísticas globais. As somas e as contagens da planilha consideram todas as linhas que passam na regra de entrada (todos os status, menos `LANÇADO`), **inclusive as linhas sem ID**, que não viram item do mapa.
+Estatísticas globais. As somas e as contagens da planilha consideram as linhas que passam na regra de entrada (todos os status, menos `LANÇADO`) e na regra de contagem (com ID e com área vendável maior que zero, desde 08/12/2026). Até então, as linhas sem ID entravam nas somas e nas contagens sem virar item do mapa.
 
 ```javascript
 stats: {
   total:          142,        // Total de itens (KML + planilha)
-  total_planilha: 138,        // Linhas da planilha que passam na regra de entrada
+  total_planilha: 138,        // Linhas que passam na regra de entrada e na de contagem
   total_ativo:    110,        // Linhas com on_off = 1
   total_inativo:  28,         // Linhas com on_off diferente de 1
   total_units:    18500,      // Soma de total_unidades

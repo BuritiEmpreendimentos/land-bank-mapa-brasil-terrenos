@@ -177,6 +177,7 @@ No início do arquivo, edite as seguintes variáveis conforme necessário:
 | `ID_REGEX` | `^(MAP\d+)` | Padrão usado para extrair o ID do início do nome do arquivo KML |
 | `COLUNAS` | ver o script | Campo do `data.json` → nome da coluna na planilha. Coluna listada e ausente interrompe a geração |
 | `COLUNA_STATUS` / `STATUS_EXCLUIDOS` | `Status Empreendimento` / `LANÇADO` | Regra de entrada (ver abaixo) |
+| `EXIGIR_ID` / `EXIGIR_AREA_VENDAVEL` | `True` / `True` | Regra de contagem (ver abaixo) |
 | `FATOR_FINANCEIRO` | `1e-6` | A planilha traz os valores em reais; o site mostra em R$ milhões |
 | `FAIXA_VGV_MEDIANO` | `(0.05, 50000)` | Trava contra erro de unidade: fora da faixa, o script para |
 
@@ -198,6 +199,15 @@ Esse filtro é aplicado pela função `filtrar_por_status()` em `gerar_data.py`,
 | `STATUS_EXCLUIDOS` | `LANÇADO` | Status que ficam fora do processamento |
 
 Se a coluna não existir na aba, o script para e não grava nada.
+
+### Regra de contagem: ID e área vendável (desde 08/12/2026)
+
+Combinada com a área de novos negócios em 08/12/2026. Depois do filtro de status, a função
+`filtrar_sem_id_ou_area()` só deixa a linha com `ID` (nem vazio nem `0`) e com área vendável maior que zero. A linha
+que sai não aparece no mapa, na lista nem nos totais, inclusive em `total_planilha`, `total_ativo` e
+`total_inativo`; o polígono de um ID que ficou sem nenhuma linha também não aparece. Antes, a linha sem ID entrava
+no número de empreendimentos e nas somas, e o total do topo não batia com as somas. As constantes `EXIGIR_ID` e
+`EXIGIR_AREA_VENDAVEL` (padrão `True`) desligam cada exigência.
 
 > Linha sem `ID` que passa na regra não vira item do mapa, mas os valores dela somam nos totais gerais do painel. Por isso os totais do topo podem ficar maiores que a soma da lista por regional.
 

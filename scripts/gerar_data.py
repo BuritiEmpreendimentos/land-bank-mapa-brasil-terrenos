@@ -32,6 +32,16 @@ ID_REGEX    = r'^(MAP\d+)'
 COLUNA_STATUS    = ["Status Empreendimento", "Status"]
 STATUS_EXCLUIDOS = ["LANÇADO"]
 
+# Regra de contagem (reunião de 08/12/2026 com a área de novos negócios): depois
+# do filtro de status, só fica a linha com ID válido (nem vazio nem 0) e com área
+# vendável maior que zero. A área tira o ID do terreno sem informação completa,
+# e a área vendável é a informação primordial do terreno. A linha que sai não
+# aparece no mapa, na lista nem nos totais, inclusive no número de
+# empreendimentos; o polígono de um ID sem nenhuma linha restante também não
+# aparece. False desliga a exigência.
+EXIGIR_ID            = True
+EXIGIR_AREA_VENDAVEL = True
+
 # Campo do data.json -> coluna da planilha. O valor pode ser um nome, uma lista
 # de nomes aceitos (vale o primeiro que existir) ou None (campo fica vazio).
 # A coluna é achada pelo nome, sem diferenciar maiúsculas nem espaços e quebras
@@ -205,6 +215,53 @@ def filtrar_por_status(registros, cabecalho, col_id=COLUNA_ID, col_status=None, 
 
     print(f"  🚦 Filtro de status (fora: {status_excluidos}): {len(incluidos)} mantidos, {descartados} descartados")
     return incluidos, descartados, contagem_descartados_por_id
+
+
+def id_da_linha(reg, col_id_real):
+    """ID normalizado da linha. Vazio, None e zero (número ou texto) viram ''."""
+    id_val = str(reg.get(col_id_real, "") or "").strip().upper()
+    return "" if id_val in ("0", "0.0") else id_val
+
+
+def area_valida(valor):
+    """Área vendável utilizável: número maior que zero (texto numérico também vale)."""
+    if valor is None or isinstance(valor, bool):
+        return False
+    if isinstance(valor, (int, float)):
+        return not (isinstance(valor, float) and math.isnan(valor)) and valor > 0
+    try:
+        return float(str(valor).strip().replace(",", ".")) > 0
+    except ValueError:
+        return False
+
+
+def filtrar_sem_id_ou_area(registros, col_id_real, col_area_real, exigir_id=None, exigir_area=None):
+    """Aplica a regra de contagem de 08/12/2026, depois do filtro de status.
+
+    Tira a linha sem ID (vazio ou 0) e a linha com ID e sem área vendável. Devolve as
+    linhas mantidas, quantas saíram por falta de ID e as que saíram por falta de área,
+    contadas por ID (para o polígono de um ID que ficou sem linha não aparecer como
+    área "sem dados").
+    """
+    exigir_id   = EXIGIR_ID if exigir_id is None else exigir_id
+    exigir_area = EXIGIR_AREA_VENDAVEL if exigir_area is None else exigir_area
+    mantidos, sem_id, sem_area_por_id = [], 0, {}
+    for reg in registros:
+        id_val = id_da_linha(reg, col_id_real)
+        if exigir_id and not id_val:
+            sem_id += 1
+        elif exigir_area and col_area_real and not area_valida(reg.get(col_area_real)):
+            chave = id_val or "sem ID"
+            sem_area_por_id[chave] = sem_area_por_id.get(chave, 0) + 1
+        else:
+            mantidos.append(reg)
+
+    sem_area = sum(sem_area_por_id.values())
+    print(f"  🧹 Regra de contagem (ID e área vendável): {len(mantidos)} mantidos, "
+          f"{sem_id} sem ID, {sem_area} sem área vendável")
+    if sem_area_por_id:
+        print(f"     sem área vendável: {', '.join(sorted(sem_area_por_id))}")
+    return mantidos, sem_id, sem_area_por_id
 
 
 def celula_em_branco(valor):
@@ -423,10 +480,18 @@ def gerar(excel_path=None, excel_sheet=None, kml_folder=None, output_path=None):
     registros_excel, situacao_descartados, descartados_por_id = \
         filtrar_por_status(registros_excel, cabecalho_excel)
 
+    # Regra de contagem (08/12/2026): sai a linha sem ID e a com ID e sem área vendável.
+    # As sem área entram na contagem por ID, para o polígono do ID que ficou sem
+    # nenhuma linha não aparecer, como já acontece com o "LANÇADO".
+    registros_excel, sem_id, sem_area_por_id = filtrar_sem_id_ou_area(
+        registros_excel, col_id_real, mapa_colunas.get("area_total"))
+    for id_val, n in sem_area_por_id.items():
+        descartados_por_id[id_val] = descartados_por_id.get(id_val, 0) + n
+
     indice_excel = {}
 
     for reg in registros_excel:
-        id_val = str(reg.get(col_id_real, "") or "").strip().upper()
+        id_val = id_da_linha(reg, col_id_real)
         if id_val:
             indice_excel.setdefault(id_val, []).append(reg)
 
@@ -515,8 +580,8 @@ def gerar(excel_path=None, excel_sheet=None, kml_folder=None, output_path=None):
         else:
             kml_sem_vinculo += 1
             nao_vinculados.append((nome_display, id_kml or "sem ID", f"ID={id_kml}"))
-            # KML cujo único registro na planilha foi descartado pelo status
-            # ('LANÇADO') não deve aparecer no site — não gera item.
+            # KML cujo registro na planilha foi descartado pelo status ('LANÇADO')
+            # ou pela regra de contagem (sem área vendável) não aparece — não gera item.
             if id_kml not in descartados_por_id:
                 items.append({
                     "id": id_kml,
@@ -628,8 +693,10 @@ def gerar(excel_path=None, excel_sheet=None, kml_folder=None, output_path=None):
     print(f"  ✅ data.json gerado com sucesso!")
     print(f"{'═'*60}")
     print(f"  📦 Total de itens gerados:                {len(items)}")
-    print(f"  📋 Total de registros na planilha:        {stats['total_planilha']} (fora os de status excluído)")
+    print(f"  📋 Total de registros na planilha:        {stats['total_planilha']} "
+          f"(fora os de status excluído, os sem ID e os sem área vendável)")
     print(f"  🚦 Registros descartados pelo status:     {situacao_descartados}")
+    print(f"  🧹 Sem ID / sem área vendável:            {sem_id} / {sum(sem_area_por_id.values())}")
     print(f"  🗺️  Com polígono KML:                      {on_map}")
     print(f"  📍 Sem localização:                       {len(sem_localizacao)}")
     print(f"  🔗 IDs KML vinculados à planilha:         {kml_vinculados}")

@@ -185,6 +185,42 @@ class TestFiltroStatus(unittest.TestCase):
             calado(gerar_data.filtrar_por_status, [{"ID": "MAP901"}], ["ID", "Cidade"])
 
 
+class TestRegraDeContagem(unittest.TestCase):
+    """Reunião de 08/12/2026: só conta a linha com ID e com área vendável."""
+
+    COL_ID, COL_AREA = "ID", "Area Vendável Total m2"
+
+    def filtrar(self, linhas, **kwargs):
+        registros = [{self.COL_ID: i, self.COL_AREA: a} for i, a in linhas]
+        return calado(gerar_data.filtrar_sem_id_ou_area, registros, self.COL_ID, self.COL_AREA, **kwargs)
+
+    def test_id_vazio_ou_zero_nao_e_id(self):
+        for valor in (None, "", "   ", 0, "0", " 0 "):
+            self.assertEqual(gerar_data.id_da_linha({"ID": valor}, "ID"), "", repr(valor))
+        self.assertEqual(gerar_data.id_da_linha({"ID": " map901 "}, "ID"), "MAP901")
+
+    def test_area_valida_so_maior_que_zero(self):
+        for valor in (100_000, 0.5, "1234", "12,5"):
+            self.assertTrue(gerar_data.area_valida(valor), repr(valor))
+        for valor in (None, 0, 0.0, -10, "", "  ", "a definir", float("nan"), True):
+            self.assertFalse(gerar_data.area_valida(valor), repr(valor))
+
+    def test_tira_sem_id_e_sem_area(self):
+        mantidos, sem_id, sem_area = self.filtrar([
+            ("MAP901", 100), (None, 100), ("0", 100), (0, None),
+            ("MAP902", None), ("MAP903", 0), ("MAP903", 50),
+        ])
+        self.assertEqual([r["ID"] for r in mantidos], ["MAP901", "MAP903"])
+        self.assertEqual(sem_id, 3)
+        self.assertEqual(sem_area, {"MAP902": 1, "MAP903": 1})
+
+    def test_exigencias_podem_ser_desligadas(self):
+        linhas = [("MAP901", 100), (None, 100), ("MAP902", None)]
+        mantidos, sem_id, sem_area = self.filtrar(linhas, exigir_id=False, exigir_area=False)
+        self.assertEqual(len(mantidos), 3)
+        self.assertEqual((sem_id, sem_area), (0, {}))
+
+
 class TestLerExcel(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -348,10 +384,30 @@ class TestGerar(unittest.TestCase):
         self.assertEqual(e901["status"], "EM PROJETO")
         self.assertIn("CENTRO-OESTE II", data["colors"])
         self.assertEqual(data["colors"][e901["regional"]], data["colors"]["CENTRO OESTE II"])
-        # O lançado (900 milhões) fica fora da soma; a linha sem ID ainda soma (comportamento herdado).
-        self.assertEqual(data["stats"]["total_vgv"], 210.0)
-        self.assertEqual(data["stats"]["total_planilha"], 6)
+        # O lançado (900 milhões) e a linha sem ID (60 milhões) ficam fora da soma e da
+        # contagem (regra de contagem de 08/12/2026; antes, a linha sem ID somava).
+        self.assertEqual(data["stats"]["total_vgv"], 150.0)
+        self.assertEqual(data["stats"]["total_planilha"], 5)
         self.assertEqual(data["stats"]["total"], len(data["items"]))
+
+    def test_regra_de_contagem_id_e_area(self):
+        # Reunião de 08/12/2026: só conta a linha com ID e com área vendável.
+        criar_planilha(self.planilha, [
+            L("MAP901"),
+            L("MAP902", **{"Area Vendável Total m2": None, "[ON / OFF]": 0}),  # com polígono: some de tudo
+            L("MAP903", **{"Area Vendável Total m2": 0}),                      # área zero, sem polígono
+            L("MAP904"), L("MAP904", **{"Area Vendável Total m2": "  "}),      # ID misto: fica a linha boa
+            L(None), L("0"), L(0, **{"[ON / OFF]": 0}),                        # sem ID: não conta
+        ])
+        self.arquivos_kml("MAP901.kml", "MAP902.kml", "MAP904.kml")
+        data = self.gerar()
+        self.assertEqual(sorted(i["id"] for i in data["items"]), ["MAP901", "MAP904"])
+        self.assertEqual(len(next(i for i in data["items"] if i["id"] == "MAP904")["p"]), 1)
+        self.assertEqual(data["stats"]["total_planilha"], 2)
+        self.assertEqual(data["stats"]["total_ativo"], 2)
+        self.assertEqual(data["stats"]["total_inativo"], 0)
+        self.assertEqual(data["stats"]["total_vgv"], 80.0)
+        self.assertEqual(data["stats"]["total"], 2)
 
     def test_arquivo_gravado_e_json_valido(self):
         self.montar_cenario()
